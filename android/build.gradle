@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+def routeBase = providers.gradleProperty('routeApiBase').getOrElse('http://localhost:8080')
+def routeUri = new URI(routeBase)
+if (!(routeUri.host && (routeUri.scheme == 'https' || (routeUri.scheme == 'http' && routeUri.host == 'localhost'))) ||
+        routeUri.userInfo || routeUri.query || routeUri.fragment || !(routeUri.path in ['', '/'])) {
+    throw new GradleException('routeApiBase deve ser uma origem HTTPS ou http://localhost para o teste USB.')
+}
+android {
+    buildFeatures { buildConfig true }
+    namespace 'br.com.norte.android'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'br.com.norte.android'
+        minSdk 26
+        targetSdk 35
+        versionCode 14
+        versionName '0.7.2'
+        testInstrumentationRunner 'br.com.norte.android.PublicCardCheck'
+        buildConfigField 'String', 'ROUTE_API_BASE', groovy.json.JsonOutput.toJson(routeBase.replaceAll('/$', ''))
+    }
+}
+
+def offlineAssets = layout.buildDirectory.dir('generated/assets/context')
+def datasets = file('../api/src/main/resources/data')
+tasks.register('prepareOfflineContext', Exec) {
+    inputs.files('prepare_context.py', new File(datasets, 'ssp-vehicles.json'), new File(datasets, 'sao-paulo-limite.geojson'))
+    outputs.dir(offlineAssets)
+    commandLine 'python', file('prepare_context.py'), datasets, offlineAssets.get().asFile
+}
+android.sourceSets.main.assets.srcDir(offlineAssets)
+android.sourceSets.androidTest.assets.srcDir('fixtures/prints-sp')
+android.sourceSets.androidTest.java.srcDir('fixtures/java')
+tasks.named('preBuild') { dependsOn 'prepareOfflineContext' }
+
+dependencies {
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
+}
