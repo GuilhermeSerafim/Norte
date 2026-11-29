@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.Locale;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,12 +25,15 @@ public class TravelController {
     private static final int MAX_RESPONSE_BYTES = 2_000_000;
     private final RoutePavement pavement;
     private final ObjectMapper json;
+    private final String routingEndpoint;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private long lastRoute;
 
-    public TravelController(ObjectMapper json, RoutePavement pavement) {
+    public TravelController(ObjectMapper json, RoutePavement pavement,
+                            @Value("${routing.url:https://router.project-osrm.org/route/v1/driving/}") String routingEndpoint) {
         this.json = json;
         this.pavement = pavement;
+        this.routingEndpoint = routingEndpoint.endsWith("/") ? routingEndpoint : routingEndpoint + "/";
     }
 
     public record RouteRequest(
@@ -57,7 +61,7 @@ public class TravelController {
         String coordinates = String.format(Locale.ROOT, "%.6f,%.6f;%.6f,%.6f",
                 route.fromLon(), route.fromLat(), route.toLon(), route.toLat());
         try {
-            var request = HttpRequest.newBuilder(URI.create("https://router.project-osrm.org/route/v1/driving/"
+            var request = HttpRequest.newBuilder(URI.create(routingEndpoint
                     + coordinates + "?overview=full&geometries=geojson&steps=true&alternatives=false"))
                     .timeout(Duration.ofSeconds(5)).header("User-Agent", "NorteLocalPilot/0.1").GET().build();
             var result = json.readTree(UpstreamResponse.read(http, request, MAX_RESPONSE_BYTES));
