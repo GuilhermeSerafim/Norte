@@ -30,3 +30,9 @@ Se houver mais de uma conexão autorizada, o script lista os identificadores dis
 O launcher abre o simulador e disponibiliza a API em uma porta local do PC, acessível pelo encaminhamento ADB da porta 8080 do dispositivo. Rode uma sessão do Norte por vez no PC. Mantenha a sessão ADB e o PowerShell abertos. Ao terminar, pressione Ctrl+C com o dispositivo conectado.
 
 Siga o [guia do piloto](docs/piloto-local.md) para autorizar a captura e testar os avisos. Consulte as [fontes e os limites dos dados](docs/dados.md).
+
+## Integração contínua
+
+O GitHub Actions executa a CI em pull requests e a cada push na `main`. A API sobe em uma porta de teste, recebe uma busca de endereço por HTTP e usa as coordenadas encontradas para consultar os reparos no percurso. O teste usa respostas locais de Photon e OSRM e cruza a rota com a base SP156 do projeto. Para reproduzir no PC, execute `mvn -f api/pom.xml verify`.
+
+O job Android roda os testes unitários, compila o leitor e o simulador e executa o ML Kit em um emulador Android 15. Ele verifica os endereços de três ofertas em duas resoluções, o descarte dos pixels e o comportamento do leitor quando um endereço fica sem confirmação. [Execuções da CI](https://github.com/GuilhermeSerafim/norte/actions/workflows/ci.yml)

@@ -65,6 +65,7 @@ public final class PublicCardCheck extends Instrumentation {
             results.putString("error",e.toString());
             passed = false;
         }
+        if (passed) results.putString("result","OK prints");
         finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, results);
     }
 
