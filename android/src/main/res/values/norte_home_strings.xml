@@ -1,0 +1,18 @@
+<resources>
+    <string name="norte_name">Norte</string>
+    <string name="home_title">Leitura de ofertas</string>
+    <string name="home_session">São Paulo · Sessões de 5 minutos</string>
+    <string name="home_overlay_required">Sobreposição necessária</string>
+    <string name="home_overlay_allowed">Sobreposição permitida</string>
+    <string name="home_overlay_instructions">Permita que o Norte mostre avisos sobre o app de ofertas.</string>
+    <string name="home_ready_instructions">Com o carro parado, inicie a leitura e selecione o app de ofertas no Android.</string>
+    <string name="home_overlay_open_manually">Abra os ajustes do Android e permita que o Norte apareça sobre outros apps.</string>
+    <string name="home_allow_overlay">Permitir sobreposição</string>
+    <string name="home_start">Iniciar leitura</string>
+    <string name="home_repair_notifications">Ativar avisos de oferta nos ajustes</string>
+    <string name="home_preparing">Preparando o leitor e a base local. O Android abrirá o compartilhamento em seguida.</string>
+    <string name="home_cancelled">Compartilhamento cancelado. Você pode tentar de novo.</string>
+    <string name="home_capture_allowed">Permissão recebida. Abra o app selecionado.</string>
+    <string name="home_privacy_title">Como seus dados são usados</string>
+    <string name="home_privacy">O Norte lê o texto da oferta no celular (OCR). Para localizar os endereços em São Paulo, o Norte envia o nome do local ou a rua e o número ao servidor e à busca Photon (OpenStreetMap). O servidor envia as coordenadas ao roteador.</string>
+</resources>

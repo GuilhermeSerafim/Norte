@@ -1,0 +1,15 @@
+<resources>
+    <style name="Theme.Norte" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/norte_ink</item>
+        <item name="colorPrimaryVariant">@color/norte_ink</item>
+        <item name="colorOnPrimary">@color/norte_ivory</item>
+        <item name="colorSecondary">@color/norte_ink</item>
+        <item name="colorSurface">@color/norte_ivory</item>
+        <item name="colorOnSurface">@color/norte_ink</item>
+        <item name="android:colorBackground">@color/norte_ivory</item>
+        <item name="android:windowBackground">@color/norte_ivory</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>

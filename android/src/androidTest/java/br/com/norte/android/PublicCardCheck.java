@@ -25,9 +25,10 @@ public final class PublicCardCheck extends Instrumentation {
     @Override public void onStart() {
         Bundle results = new Bundle();
         boolean passed = true;
-        if ("route-shortcut".equals(mode) || "capture-pixels".equals(mode)) {
+        if ("home-ui".equals(mode) || "route-shortcut".equals(mode) || "capture-pixels".equals(mode)) {
             try {
-                if ("route-shortcut".equals(mode)) RouteShortcutCheck.run(getTargetContext());
+                if ("home-ui".equals(mode)) HomeUiCheck.run(this);
+                else if ("route-shortcut".equals(mode)) RouteShortcutCheck.run(getTargetContext());
                 else CapturePixelsCheck.run();
                 results.putString("result","OK "+mode);
             } catch (Exception | AssertionError error) { passed=false; results.putString("error",error.toString()); }
