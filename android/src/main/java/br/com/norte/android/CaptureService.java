@@ -1,8 +1,10 @@
 package br.com.norte.android;
 
 import android.app.*;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
 import android.graphics.*;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -12,13 +14,9 @@ import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.*;
 import android.provider.Settings;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.TextUtils;
-import android.text.style.StyleSpan;
 import android.util.DisplayMetrics;
 import android.view.*;
-import android.widget.*;
+import android.widget.Toast;
 
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
@@ -39,8 +37,8 @@ public final class CaptureService extends Service {
     private static final byte[] PIXEL_ZEROES = new byte[16 * 1024];
     private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager windows;
-    private LinearLayout card;
-    private TextView status;
+    private OfferPanelLayout card;
+    private WindowManager.LayoutParams cardLayout;
     private MediaProjection projection;
     private VirtualDisplay display;
     private ImageReader reader;
@@ -58,9 +56,6 @@ public final class CaptureService extends Service {
     private final OfferSession offerSession=new OfferSession();
     private final RoutePavementClient routes=new RoutePavementClient(main);
     private OfferNotification offerNotice;
-    private TextView destinationRow,routeRow,extra;
-    private Button details;
-    private boolean expanded;
     private boolean loggedDestination,loggedRoute;
     private boolean markerVisible, retriedAddress;
     private String destinationAddress="";
@@ -72,14 +67,12 @@ public final class CaptureService extends Service {
         offerSession.pavement=RoutePavementClient.Result.unavailable();
         renderOffer();
     };
-    private static final String WAITING = "Norte · aguardando uma oferta completa";
     private final Runnable nextRead = this::startRead;
     private final Runnable expireResult = () -> {
         // A second OCR pass can outlive the displayed result without the card changing.
         // Withdraw stale UI, but keep the identity until a different or empty card is confirmed.
         suspendOfferPresentation();
-        hideOfferViews();
-        status.setText(WAITING);
+        card.showWaiting(getString(R.string.norte_panel_waiting));
     };
     private final Runnable frameTimeout = () -> finishRead("Sem imagem. Confira o compartilhamento e tente novamente.");
     private final MediaProjection.Callback events = new MediaProjection.Callback() {
@@ -154,50 +147,63 @@ public final class CaptureService extends Service {
         else startForeground(1, notice);
     }
 
-    private int dp(int n) { return Math.round(getResources().getDisplayMetrics().density * n); }
-
     private void showCard() {
-        card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(10), dp(5), dp(10), dp(4));
-        card.setBackgroundColor(Color.rgb(35, 42, 47));
-        status = new TextView(this);
-        status.setTextColor(Color.WHITE);
-        status.setTextSize(15);
-        status.setText(WAITING);
-        card.addView(status);
-        destinationRow = panelRow(R.drawable.ic_destination);
-        routeRow = panelRow(R.drawable.ic_pavement);
-        extra = panelRow(0);
-        extra.setMaxLines(5);
-        extra.setVerticalScrollBarEnabled(true);
-        extra.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());
-        LinearLayout actions = new LinearLayout(this);
-        card.addView(actions);
-        details = new Button(this);
-        details.setText("Detalhes"); details.setAllCaps(false);
-        details.setVisibility(View.GONE);
-        details.setOnClickListener(v->{ expanded=!expanded; extra.scrollTo(0,0); renderOffer(); });
-        actions.addView(details);
-        Button stop = new Button(this);
-        stop.setText("Parar");
-        stop.setAllCaps(false);
-        stop.setOnClickListener(v -> stopSelf());
-        actions.addView(stop);
-        WindowManager.LayoutParams layout = new WindowManager.LayoutParams(dp(235), -2,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        Context panelContext = this;
+        if (Build.VERSION.SDK_INT >= 30) {
+            panelContext = createDisplayContext(windows.getDefaultDisplay())
+                    .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+            windows = panelContext.getSystemService(WindowManager.class);
+        }
+        card = new OfferPanelLayout(panelContext, this::stopSelf);
+        card.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.post(this::updateCardBounds);
+            return view.onApplyWindowInsets(insets);
+        });
+        cardLayout = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_SECURE,
                 PixelFormat.TRANSLUCENT);
-        layout.gravity = Gravity.TOP | Gravity.END;
-        layout.y = dp(8);
-        windows.addView(card, layout);
+        cardLayout.gravity = Gravity.TOP | Gravity.END;
+        updateCardBounds();
+        windows.addView(card, cardLayout);
+    }
+
+    private void updateCardBounds() {
+        if (closed) return;
+        int usableWidth;
+        int usableHeight;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowMetrics metrics = windows.getCurrentWindowMetrics();
+            Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Rect bounds = metrics.getBounds();
+            usableWidth = bounds.width() - insets.left - insets.right;
+            usableHeight = bounds.height() - insets.top - insets.bottom;
+        } else {
+            // Before WindowMetrics, these resource dimensions exclude the system bars.
+            Configuration config = getResources().getConfiguration();
+            float density = getResources().getDisplayMetrics().density;
+            usableWidth = Math.round(config.screenWidthDp * density);
+            usableHeight = Math.round(config.screenHeightDp * density);
+        }
+        int previousWidth = cardLayout.width;
+        int previousOffset = cardLayout.y;
+        card.fitWindow(cardLayout, usableWidth, usableHeight);
+        if (card.isAttachedToWindow() && (previousWidth != cardLayout.width || previousOffset != cardLayout.y)) {
+            windows.updateViewLayout(card, cardLayout);
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (card != null) card.post(this::updateCardBounds);
     }
 
     private void startRead() {
         if (closed || reading) return;
         if (!sharedVisible) {
-            status.setText("Traga o app compartilhado para a frente.");
+            card.showWaiting("Traga o app compartilhado para a frente.");
             return;
         }
         reading = true;
@@ -265,12 +271,7 @@ public final class CaptureService extends Service {
         pendingRecognition=true;
         if (offerSession.currentToken()>=0) {
             // Keep the overlay footprint stable while checking a changed frame.
-            if (!expanded) {
-                destinationRow.setVisibility(View.INVISIBLE);
-                routeRow.setVisibility(View.INVISIBLE);
-            }
-            details.setVisibility(View.INVISIBLE);
-            if (extra.getVisibility()==View.VISIBLE) extra.setVisibility(View.INVISIBLE);
+            card.suspendOffer();
         }
         recognize(frame,epoch);
     }
@@ -342,39 +343,18 @@ public final class CaptureService extends Service {
         }
     }
 
-    private TextView panelRow(int icon) {
-        TextView row=new TextView(this);
-        row.setTextColor(Color.WHITE); row.setTextSize(icon==0 ? 13 : 15);
-        row.setPadding(0,dp(3),0,dp(3));
-        if(icon!=0) {
-            row.setCompoundDrawablesWithIntrinsicBounds(icon,0,0,0);
-            row.setCompoundDrawablePadding(dp(6));
-        }
-        row.setVisibility(View.GONE);
-        card.addView(row);
-        return row;
-    }
-
     private void clearOffer() {
         offerSession.clear();
         if(offerNotice!=null) offerNotice.clear();
-        expanded=false;
         lastDigest=null;
         routes.cancel();
         main.removeCallbacks(routeTimeout);
-        hideOfferViews();
+        card.clearOffer();
     }
 
     private void suspendOfferPresentation() {
         offerSession.suspendPresentation();
         if (offerNotice!=null) offerNotice.suspend();
-    }
-
-    private void hideOfferViews() {
-        if(destinationRow!=null) {
-            destinationRow.setVisibility(View.GONE); routeRow.setVisibility(View.GONE);
-            details.setVisibility(View.GONE); extra.setVisibility(View.GONE); status.setVisibility(View.VISIBLE);
-        }
     }
 
     private void renderOffer() {
@@ -397,38 +377,7 @@ public final class CaptureService extends Service {
                     "Percurso indisponível":"Percurso exibido");
             loggedRoute=true;
         }
-        status.setVisibility(View.GONE);
-        int summaryVisibility=expanded ? View.GONE : View.VISIBLE;
-        destinationRow.setVisibility(summaryVisibility); routeRow.setVisibility(summaryVisibility);
-        destinationRow.setText(destination.summary);
-        destinationRow.setContentDescription("No destino. "+destination.summary);
-        routeRow.setText(routeSummary);
-        tintIcon(destinationRow, destination.hasWarning);
-        tintIcon(routeRow, pavement!=null && pavement.hasRepair);
-        details.setVisibility(View.VISIBLE); details.setText(expanded ? "Recolher":"Detalhes");
-        CharSequence detail="";
-        if (expanded) {
-            SpannableStringBuilder sections=new SpannableStringBuilder();
-            appendSection(sections,"Até 1 km do destino",destination.detail);
-            sections.append("\n\n");
-            appendSection(sections,"No caminho estimado",pavement==null ? routeSummary : pavement.detail);
-            detail=sections;
-        }
-        int halfScreen=getResources().getDisplayMetrics().heightPixels/2;
-        int maxLines=expanded ? Math.max(2,Math.min(14,halfScreen/extra.getLineHeight())) : 5;
-        if (extra.getMaxLines()!=maxLines) extra.setMaxLines(maxLines);
-        if (!TextUtils.equals(extra.getText(),detail)) extra.setText(detail);
-        extra.setVisibility(detail.length()==0 ? View.GONE : View.VISIBLE);
-    }
-
-    private static void appendSection(SpannableStringBuilder text,String title,String body) {
-        text.append(title,new StyleSpan(Typeface.BOLD),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.append("\n").append(body);
-    }
-
-    private void tintIcon(TextView row, boolean notice) {
-        row.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
-                notice ? Color.rgb(255,190,87) : Color.LTGRAY));
+        card.renderOffer(offerSession.currentToken(), destination, routeSummary, pavement);
     }
 
     private void showSafety(String visible,DriverOffer.Addresses addresses,boolean marker,long parsedAt,boolean fullResolution) {
@@ -436,7 +385,7 @@ public final class CaptureService extends Service {
         if (addresses==null || addresses.destination.isEmpty()) {
             retryFullFrame=!retryFullFrame;
             String message=DriverOffer.multipleCards(visible) ? "Mais de uma oferta na tela."
-                    : offer!=null ? "Oferta lida · destino ilegível" : WAITING;
+                    : offer!=null ? "Oferta lida · destino ilegível" : getString(R.string.norte_panel_waiting);
             finishRead(message);
             return;
         }
@@ -448,7 +397,7 @@ public final class CaptureService extends Service {
         if(token!=previousToken) {
             if(offerNotice!=null) offerNotice.clear();
             routes.cancel(); main.removeCallbacks(routeTimeout);
-            expanded=false; loggedDestination=false; loggedRoute=false;
+            loggedDestination=false; loggedRoute=false;
             retriedAddress=false;
             main.postDelayed(routeTimeout,offerSession.remaining(now));
         }
@@ -583,7 +532,7 @@ public final class CaptureService extends Service {
         main.removeCallbacks(expireResult);
         reading = false;
         card.setVisibility(View.VISIBLE);
-        status.setText(message);
+        card.showWaiting(message);
         scheduleNext();
     }
 
