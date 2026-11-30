@@ -99,9 +99,7 @@ public final class TestActivity extends AppCompatActivity {
                 feedback = R.string.home_overlay_open_manually;
             }
             updateHome();
-        } else if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                && !askedForOfferAlerts()) {
+        } else if (shouldRequestOfferAlerts()) {
             requestingNotifications = true;
             getPreferences(MODE_PRIVATE).edit().putBoolean("askedForOfferAlerts", true).apply();
             updateHome();
@@ -124,16 +122,22 @@ public final class TestActivity extends AppCompatActivity {
         primary.setEnabled(!preparing && !awaitingPicker && !requestingNotifications);
     }
 
-    private boolean askedForOfferAlerts() {
-        return getPreferences(MODE_PRIVATE).getBoolean("askedForOfferAlerts", false);
+    private boolean shouldRequestOfferAlerts() {
+        return shouldRequestOfferAlerts(Build.VERSION.SDK_INT,
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS),
+                getPreferences(MODE_PRIVATE).getBoolean("askedForOfferAlerts", false));
+    }
+
+    static boolean shouldRequestOfferAlerts(int sdkVersion, int permission, boolean asked) {
+        return sdkVersion >= Build.VERSION_CODES.TIRAMISU
+                && permission != PackageManager.PERMISSION_GRANTED && !asked;
     }
 
     private void updateAlertSettings() {
         NotificationManager notices = getSystemService(NotificationManager.class);
         boolean enabled = notices.areNotificationsEnabled() &&
                 notices.getNotificationChannel(OfferNotification.CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
-        boolean firstPrompt = Build.VERSION.SDK_INT >= 33 && !askedForOfferAlerts();
-        alertSettings.setVisibility(enabled || firstPrompt ? View.GONE : View.VISIBLE);
+        alertSettings.setVisibility(enabled || shouldRequestOfferAlerts() ? View.GONE : View.VISIBLE);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grantResults) {
