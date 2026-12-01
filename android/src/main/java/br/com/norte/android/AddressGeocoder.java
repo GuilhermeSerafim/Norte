@@ -37,17 +37,20 @@ final class AddressGeocoder {
     }
 
     static Match select(CapitalAddress address,DestinationContext local,JSONArray rows) throws Exception {
+        OfficialShoppingCenters.Footprint lot=local.shoppingLot(address);
         DestinationContext.Point first=null;
         for (int i=0;i<rows.length();i++) {
             JSONObject candidate=rows.getJSONObject(i);
-            if (!address.matches(candidate.optString("name"),candidate.optString("address"),candidate.optString("city"),
-                    candidate.optString("street"),candidate.optString("district"),candidate.optString("accuracy"))) continue;
+            String name=candidate.optString("name"), district=candidate.optString("district");
+            if (lot!=null && CapitalAddress.key(name).equals(CapitalAddress.key(district))) continue;
+            if (!address.matches(name,candidate.optString("address"),candidate.optString("city"),
+                    candidate.optString("street"),lot==null ? district : address.district,candidate.optString("accuracy"))) continue;
             DestinationContext.Point point=new DestinationContext.Point(candidate.getDouble("latitude"),candidate.getDouble("longitude"));
-            if (!local.contains(point)) continue;
+            if (!local.contains(point) || (lot!=null && !lot.contains(point))) continue;
             if (first==null) first=point;
             else if (DestinationContext.meters(first,point)>80) return new Match(null,AMBIGUOUS);
         }
         if (first==null) return new Match(null,NO_MATCH);
-        return new Match(first,"");
+        return new Match(first,lot==null ? "" : "Ponto do shopping conferido no cadastro da Prefeitura de SP (GeoSampa).");
     }
 }

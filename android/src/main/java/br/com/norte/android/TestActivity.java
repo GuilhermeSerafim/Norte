@@ -197,6 +197,9 @@ public final class TestActivity extends AppCompatActivity {
         } else {
             Intent service = new Intent(this, CaptureService.class)
                     .putExtra("result", result).putExtra("grant", data);
+            if (BuildConfig.DEBUG) {
+                service.putExtra("diagnoseResolution", getIntent().getBooleanExtra("diagnoseResolution", false));
+            }
             startForegroundService(service);
             feedback = R.string.home_capture_allowed;
         }

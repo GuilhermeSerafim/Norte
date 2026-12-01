@@ -20,11 +20,22 @@ final class DestinationPresentation {
         if (safety!=null) {
             summary=safety.summary();
             detail=safety.detail();
+            if (match!=null && match.point!=null && !match.reason.isEmpty()) detail+="\n"+match.reason;
         } else if (match!=null) {
             summary=DestinationContext.unknownSummary(address);
             detail=match.reason;
-            if (AddressGeocoder.UNAVAILABLE.equals(detail)) summary="Consulta indisponível";
-            else if (AddressGeocoder.AMBIGUOUS.equals(detail) || AddressGeocoder.NO_MATCH.equals(detail)) summary="Endereço não confirmado";
+            if (AddressGeocoder.INCOMPLETE.equals(detail) && CapitalAddress.indicatesOtherCityOrState(address)) {
+                summary="Cobertura apenas na capital";
+                detail="O piloto cobre apenas a cidade de São Paulo. A oferta indica outra localidade.";
+            } else if (AddressGeocoder.UNAVAILABLE.equals(detail)) summary="Consulta indisponível";
+            else if (AddressGeocoder.AMBIGUOUS.equals(detail)) summary="Mais de um destino possível";
+            else if (AddressGeocoder.NO_MATCH.equals(detail)) {
+                summary="Endereço não confirmado";
+                CapitalAddress place=CapitalAddress.read(address);
+                if (place!=null && place.number.isEmpty() && !place.district.isEmpty()) {
+                    detail="O mapa não confirmou um local com esse nome no bairro indicado.";
+                }
+            }
         }
         detail=address.trim().replaceAll("\\s+"," ")+"\n"+detail;
         if (markerVisible) {

@@ -8,6 +8,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RoutePavementSummaryTest {
+    @Test public void routeDetailsExplainWhenTheOfferOnlyNamesThePickupStreet() {
+        RoutePavementClient.Result missing=RoutePavementClient.Result.unavailable();
+        assertTrue(missing.detailForPickup("R. do Lápis Azul, Bairro das Nuvens, São Paulo")
+                .contains("rua de embarque sem número"));
+        assertEquals(missing.detail,missing.detailForPickup("R. do Lápis Azul, 514, Bairro das Nuvens, São Paulo"));
+        assertTrue(missing.detailForPickup("R. do Lápis Azul, Outro Município - SP")
+                .contains("cobre apenas a cidade de São Paulo"));
+        assertEquals(missing.detail,missing.detailForPickup("R. do Lápis Azul, Jardim São Paulo"));
+    }
     private final LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));
 
     @Test public void compactAlertNamesFirstStreetAndDetailsExplainCoverage() {

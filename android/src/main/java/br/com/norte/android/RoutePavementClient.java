@@ -23,6 +23,21 @@ final class RoutePavementClient {
         }
         private static final DateTimeFormatter DATE_BR=DateTimeFormatter.ofPattern("dd/MM/yyyy",Locale.ROOT);
         static Result unavailable() { return new Result(UNAVAILABLE,"Não foi possível consultar as ruas deste caminho.",false); }
+        String summaryForPickup(String pickup,boolean destinationConfirmed) {
+            if (destinationConfirmed && UNAVAILABLE.equals(summary) && CapitalAddress.unnumberedStreetInCapital(pickup))
+                return "Sem rota · embarque sem número";
+            return summary;
+        }
+        String detailForPickup(String pickup) {
+            if (!UNAVAILABLE.equals(summary)) return detail;
+            if (CapitalAddress.indicatesOtherCityOrState(pickup)) {
+                return "O embarque indica outra localidade. O piloto cobre apenas a cidade de São Paulo. "+detail;
+            }
+            if (CapitalAddress.unnumberedStreetInCapital(pickup)) {
+                return "A oferta mostra a rua de embarque sem número. "+detail;
+            }
+            return detail;
+        }
 
         static Result forRoute(boolean partial, LocalDate date, List<String> streets) {
             boolean hasRepair=!streets.isEmpty();
@@ -64,10 +79,17 @@ final class RoutePavementClient {
 
     RoutePavementClient(Handler main) { this.main=main; }
     void fetch(CapitalAddress pickup,CapitalAddress destination,DestinationContext local,int timeout,Listener listener) {
+        fetch(pickup,destination,local,timeout,null,listener);
+    }
+
+    /** Reuses a destination already confirmed for this offer. */
+    void fetch(CapitalAddress pickup,CapitalAddress destination,DestinationContext local,int timeout,
+               AddressGeocoder.Match knownDestinationMatch,Listener listener) {
         cancel();
         Call call=new Call(timeout); active=call;
         call.work=workers.submit(()->{
-            AddressGeocoder.Match to=AddressGeocoder.lookup(destination,local,call,"destino");
+            AddressGeocoder.Match to=knownDestinationMatch!=null && knownDestinationMatch.point!=null
+                    ? knownDestinationMatch : AddressGeocoder.lookup(destination,local,call,"destino");
             post(call,()->listener.destination(to));
             if (to.point==null) {
                 post(call,()->listener.received(new Result(UNAVAILABLE,"Destino sem localização confirmada.",false)));

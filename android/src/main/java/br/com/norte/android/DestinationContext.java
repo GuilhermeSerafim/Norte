@@ -16,9 +16,17 @@ final class DestinationContext {
         if (cached != null || loading) return;
         loading=true; loadFailed=false;
         new Thread(()->{
-            try { cached=new DestinationContext(assets); }
-            catch(IOException | RuntimeException e) { loadFailed=true; }
-            finally { synchronized(DestinationContext.class) { loading=false; } }
+            DestinationContext local;
+            try {
+                local = new DestinationContext(assets);
+                cached = local;
+            } catch (IOException | RuntimeException error) {
+                loadFailed = true;
+                return;
+            } finally {
+                synchronized (DestinationContext.class) { loading = false; }
+            }
+            local.shoppingCenters();
         },"base-territorial").start();
     }
     static final String UNKNOWN = "Sem dados locais";
@@ -27,6 +35,28 @@ final class DestinationContext {
         if(line.length()>90) line=line.substring(0,89)+"…";
         return line.isEmpty() ? UNKNOWN : line+"\n"+UNKNOWN;
     }
+    private final Assets assets;
+    private OfficialShoppingCenters shoppingCenters;
+    private boolean shoppingCentersLoaded;
+
+    OfficialShoppingCenters.Footprint shoppingLot(CapitalAddress address) {
+        if (!address.number.isEmpty() || address.district.isEmpty()) return null;
+        OfficialShoppingCenters catalog = shoppingCenters();
+        return catalog == null ? null : catalog.find(address);
+    }
+
+    private synchronized OfficialShoppingCenters shoppingCenters() {
+        if (!shoppingCentersLoaded) {
+            try {
+                shoppingCenters = OfficialShoppingCenters.load(assets);
+            } catch (RuntimeException error) {
+                // An optional catalog failure does not invalidate the boundary or SSP data.
+            }
+            shoppingCentersLoaded = true;
+        }
+        return shoppingCenters;
+    }
+
     private final List<double[]> boundary = new ArrayList<>();
     private final List<Cell> counts = new ArrayList<>();
     private final String period;
@@ -79,6 +109,7 @@ final class DestinationContext {
 
     interface Assets { InputStream open(String name) throws IOException; }
     DestinationContext(Assets assets) throws IOException {
+        this.assets=assets;
         try (DataInputStream in = binary(assets,"boundary.bin")) {
             for (int rings=in.readInt(); rings>0; rings--) {
                 double[] ring=new double[2*in.readInt()];

@@ -74,6 +74,10 @@ final class OfferNotification {
 
     private String tag() { return "oferta-"+generation; }
 
+    void retain(long offer) {
+        if (posted && offer==generation) show(offer,previousDestination,previousPavement);
+    }
+
     void suspend() {
         if (!posted) return;
         manager.cancel(tag(),ID);
