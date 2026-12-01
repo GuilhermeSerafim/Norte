@@ -3,6 +3,7 @@ plugins {
 }
 
 def routeBase = providers.gradleProperty('routeApiBase').getOrElse('http://localhost:8080')
+def separatePilot = providers.gradleProperty('nortePilot').map { it.toBoolean() }.getOrElse(false)
 def routeUri = new URI(routeBase)
 if (!(routeUri.host && (routeUri.scheme == 'https' || (routeUri.scheme == 'http' && routeUri.host == 'localhost'))) ||
         routeUri.userInfo || routeUri.query || routeUri.fragment || !(routeUri.path in ['', '/'])) {
@@ -13,11 +14,12 @@ android {
     namespace 'br.com.norte.android'
     compileSdk 35
     defaultConfig {
-        applicationId 'br.com.norte.android'
+        applicationId (separatePilot ? 'br.com.norte.android.piloto' : 'br.com.norte.android')
+        manifestPlaceholders = [norteAppLabel: separatePilot ? '@string/norte_pilot_name' : '@string/norte_name']
         minSdk 26
         targetSdk 35
-        versionCode 14
-        versionName '0.7.2'
+        versionCode 16
+        versionName '0.7.4'
         testInstrumentationRunner 'br.com.norte.android.PublicCardCheck'
         buildConfigField 'String', 'ROUTE_API_BASE', groovy.json.JsonOutput.toJson(routeBase.replaceAll('/$', ''))
     }
@@ -36,6 +38,7 @@ android.sourceSets.androidTest.java.srcDir('fixtures/java')
 tasks.named('preBuild') { dependsOn 'prepareOfflineContext' }
 
 dependencies {
+    implementation 'com.airbnb.android:lottie:6.7.1'
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     testImplementation 'junit:junit:4.13.2'

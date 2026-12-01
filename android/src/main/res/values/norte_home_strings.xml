@@ -1,21 +1,21 @@
 <resources>
     <string name="norte_name">Norte</string>
+    <string name="norte_pilot_name">Norte Piloto</string>
     <string name="home_title">Leitura de ofertas</string>
-    <string name="home_session">São Paulo · Sessões de 5 minutos</string>
-    <string name="home_intro">Ao receber uma oferta na capital paulista, veja o histórico de roubos e furtos de veículos perto do destino e os pedidos de tapa-buraco no caminho estimado.</string>
-    <string name="home_overlay_required">Sobreposição necessária</string>
-    <string name="home_overlay_allowed">Sobreposição permitida</string>
-    <string name="home_overlay_instructions">Permita que o Norte mostre avisos sobre o app de ofertas.</string>
-    <string name="home_ready_instructions">Com o carro parado, inicie a leitura e selecione o app de ofertas no Android.</string>
-    <string name="home_overlay_open_manually">Abra os ajustes do Android e permita que o Norte apareça sobre outros apps.</string>
-    <string name="home_allow_overlay">Permitir sobreposição</string>
+    <string name="home_session">São Paulo (capital) · A leitura continua até você parar</string>
+    <string name="home_intro">Durante a oferta, o Norte avisa se há registros de roubo ou furto de veículos perto do destino ou pedidos de tapa-buraco no trajeto. Se faltarem dados, o painel também avisa.</string>
+    <string name="home_overlay_required">Veja o resumo no app de corridas</string>
+    <string name="home_overlay_instructions">Para ver o painel durante a oferta, permita que o Norte apareça sobre outros apps.</string>
+    <string name="home_overlay_open_manually">Nas configurações do Android, procure “Exibir sobre outros apps” e permita o acesso ao Norte.</string>
+    <string name="home_allow_overlay">Permitir exibição do painel</string>
     <string name="home_start">Iniciar leitura</string>
-    <string name="home_repair_notifications">Ativar avisos de oferta nos ajustes</string>
-    <string name="home_preparing">Preparando o leitor e a base local. O Android abrirá o compartilhamento em seguida.</string>
-    <string name="home_cancelled">Compartilhamento cancelado. Você pode tentar de novo.</string>
-    <string name="home_capture_allowed">Permissão recebida. Abra o app selecionado.</string>
-    <string name="home_privacy_title">Como seus dados são usados</string>
-    <string name="home_privacy">O Norte lê o texto da oferta no celular (OCR) e descarta a imagem após a leitura. O aparelho conta os registros históricos perto do destino. Para localizar o embarque e o destino, o Norte envia o nome do local ou a rua e o número ao servidor, que consulta o Photon. Para estimar o percurso, o servidor recebe as coordenadas e consulta o OSRM, o roteador.</string>
-    <string name="home_sources_title">Fontes e limites</string>
-    <string name="home_sources"><a href="https://www.ssp.sp.gov.br/assets/estatistica/transparencia/baseDados/veiculosSub/VeiculosSubtraidos_2026.xlsx">SSP-SP · Veículos Subtraídos 2026 (XLSX)</a>\nO Norte conta registros de janeiro a setembro de 2026 com localização disponível, em até 1 km do destino. Zero indica ausência de registros no recorte consultado. A contagem descreve o passado, e o risco atual pode ser diferente.\n\n<a href="https://dados.prefeitura.sp.gov.br/dataset/dados-do-sp156/resource/f67fcc12-8da4-485f-92a3-d2af40cc771e">Prefeitura de São Paulo · SP156</a>\nO Norte considera pedidos de tapa-buraco de julho a setembro de 2026 que estavam abertos na publicação de 13 de outubro de 2026. O pedido deve estar na mesma via e a até 300 m do caminho estimado. Pedidos podem se repetir e a situação da via pode ter mudado.\n\n<a href="https://servicodados.ibge.gov.br/api/v3/malhas/municipios/3550308?formato=application%2Fvnd.geo%2Bjson&amp;qualidade=maxima">IBGE · Malha municipal de São Paulo</a>\nO limite oficial do município define a área coberta pelos avisos.\n\n<a href="https://www.openstreetmap.org/copyright">© colaboradores do OpenStreetMap</a>\nO Photon usa os dados do mapa para localizar endereços e o OSRM estima o caminho. O trajeto real pode ser diferente.</string>
+    <string name="home_stop">Parar leitura</string>
+    <string name="home_preparing">Preparando a leitura…</string>
+    <string name="home_cancelled">Você cancelou o compartilhamento da tela.</string>
+    <string name="home_capture_allowed">Abra o app de corridas para começar a ler as ofertas.</string>
+    <string name="home_coverage_title">O que entra no resumo</string>
+    <string name="home_coverage"><b>Perto do destino</b>\nRoubos e furtos de veículos registrados em um raio de 1 km, de janeiro a setembro de 2026.\n\n<b>No trajeto estimado</b>\nPedidos de tapa-buraco nas ruas do trajeto, a até 300 m do caminho. São pedidos feitos de julho a setembro de 2026 que ainda estavam abertos em 13 de outubro. A rua pode já ter sido consertada.</string>
+    <string name="home_privacy_title">Como a oferta é lida</string>
+    <string name="home_privacy">O Norte lê a oferta no seu celular e descarta a imagem. Para localizar o embarque e o destino, envia pela internet o endereço ou o nome de cada local. Para calcular o trajeto, envia as coordenadas desses dois pontos.</string>
+    <string name="home_map_credits"><a href="https://www.openstreetmap.org/copyright">Créditos do mapa</a></string>
 </resources>
