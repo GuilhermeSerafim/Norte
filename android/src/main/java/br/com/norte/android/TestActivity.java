@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.method.LinkMovementMethod;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
@@ -48,9 +49,11 @@ public final class TestActivity extends AppCompatActivity {
         PilotOcr.warm();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        controller.setAppearanceLightStatusBars(true);
-        controller.setAppearanceLightNavigationBars(true);
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
         setContentView(R.layout.activity_norte_home);
+        TextView sources = findViewById(R.id.home_sources);
+        sources.setMovementMethod(LinkMovementMethod.getInstance());
         View scroll = findViewById(R.id.home_scroll);
         ViewCompat.setOnApplyWindowInsetsListener(scroll, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()

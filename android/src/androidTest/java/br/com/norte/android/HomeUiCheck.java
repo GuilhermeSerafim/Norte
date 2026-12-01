@@ -4,6 +4,9 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.provider.Settings;
+import android.text.Spanned;
+import android.text.method.LinkMovementMethod;
+import android.text.style.URLSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -42,6 +45,11 @@ final class HomeUiCheck {
                         }) == 1) == 1, "Expected the data disclosure inside the scroll view");
                 check(activity.getApplicationInfo().loadIcon(activity.getPackageManager()) instanceof AdaptiveIconDrawable,
                         "Expected an adaptive launcher icon");
+                TextView sources = activity.findViewById(R.id.home_sources);
+                check(sources.getMovementMethod() instanceof LinkMovementMethod, "Expected actionable sources");
+                Spanned sourceText = (Spanned) sources.getText();
+                URLSpan[] links = sourceText.getSpans(0, sourceText.length(), URLSpan.class);
+                check(links.length == 4, "Expected four links to primary sources");
                 return null;
             });
             instrumentation.runOnMainSync(assertions);

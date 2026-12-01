@@ -12,4 +12,16 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:fontFamily">sans-serif</item>
     </style>
+    <style name="Theme.Norte.Home" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/norte_home_accent</item>
+        <item name="colorOnPrimary">@color/norte_home_background</item>
+        <item name="colorSecondary">@color/norte_home_accent</item>
+        <item name="colorSurface">@color/norte_home_surface</item>
+        <item name="colorOnSurface">@color/norte_home_text</item>
+        <item name="android:colorBackground">@color/norte_home_background</item>
+        <item name="android:windowBackground">@color/norte_home_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
 </resources>
