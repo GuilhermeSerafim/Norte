@@ -59,8 +59,6 @@ public final class CaptureService extends Service {
     private Runnable verifiedRead;
     private byte[] digestToVerify;
     private OfferBody heldBodyToVerify;
-    private long heldBodyToken=-1;
-    private boolean consecutiveSingleReads;
     private OfferFingerprint activeFingerprint, fingerprintToVerify;
     private OfferBody activeBody;
     private LayoutEvidence lastExterior, exteriorToVerify;
@@ -303,36 +301,23 @@ public final class CaptureService extends Service {
         card.setVisibility(View.VISIBLE);
         if (BuildConfig.DEBUG) lastFrameAt=SystemClock.elapsedRealtime();
         if (trace != null) trace.frameReceived();
-        boolean repeatSingleRead=false;
+        boolean verifyCurrentLayout=false;
         if (verifiedRead!=null) {
             Runnable result=verifiedRead;
             verifiedRead=null;
             boolean same=confirmsSlowRead(frame);
             boolean printStillVisible=!same && heldBodyToVerify!=null && heldBodyToVerify.matches(frame);
-            boolean held=printStillVisible && heldBodyToken>=0 && heldBodyToken==offerSession.currentToken();
-            // Two independent whole-screen reads saw one offer. Revalidate its printed content
-            // on this third capture even when the map has moved during both OCR passes.
-            same|=printStillVisible && consecutiveSingleReads;
-            repeatSingleRead=printStillVisible;
-            consecutiveSingleReads=false;
+            FrameProof proof=FrameProof.assess(same,printStillVisible);
+            verifyCurrentLayout=proof==FrameProof.PRINT_ONLY;
             digestToVerify=null;
             heldBodyToVerify=null;
-            heldBodyToken=-1;
             fingerprintToVerify=null;
             exteriorToVerify=null;
-            if (same) {
+            if (proof==FrameProof.CONFIRMED) {
                 frame.recycle();
                 pendingRecognition=false;
                 result.run();
                 return;
-            }
-            if (held && publication.displayed()!=null) {
-                // A fresh whole-screen OCR saw one offer and its print still matches. Keep the
-                // existing snapshot while reading THIS frame for a potential second card.
-                offerSession.confirmVisibleCard(true,true);
-                if (offerNotice!=null) offerNotice.retain(offerSession.currentToken());
-                main.removeCallbacks(expireVerification);
-                armPresentationWatchdog(TrackedLayout.FRAME_ABSENCE_MS,"PRINT");
             }
             if (trace != null) trace.report(CaptureTrace.Stage.CHANGED_DURING_OCR);
             // This read no longer describes the frame. Keep the previous context until
@@ -350,7 +335,7 @@ public final class CaptureService extends Service {
         boolean sameCard=!sameScreen && lastDigest!=null
                 && activeFingerprint!=null && activeFingerprint.matches(frame);
         long now=SystemClock.elapsedRealtime();
-        if (!repeatSingleRead && !fullRetry && lastLayoutCheck!=0 && lastDigest!=null
+        if (!verifyCurrentLayout && !fullRetry && lastLayoutCheck!=0 && lastDigest!=null
                 && !offerSession.hasCandidate() && offerSession.currentToken()>=0) {
             LayoutEvidence.Match visual=sameScreen ? LayoutEvidence.Match.BODY
                     : compareCardLayout(lastExterior,activeBody,frame,sameCard);
@@ -360,8 +345,16 @@ public final class CaptureService extends Service {
         int epoch = generation;
         pendingRecognition=true;
         boolean printedCardMatches=sameScreen || sameCard || (activeBody!=null && activeBody.matches(frame));
+        if (publication.suspendIfUnproven(printedCardMatches)) {
+            card.cancelPendingInputEvents();
+            card.suspendOffer();
+            if (offerNotice!=null) offerNotice.suspend();
+        } else if (verifyCurrentLayout && publication.displayed()!=null && offerNotice!=null) {
+            // Keep only the prior snapshot while OCR checks this frame for a second card.
+            offerNotice.retain(offerSession.currentToken());
+        }
         beginVerification(now,printedCardMatches);
-        recognize(frame,epoch,fullRetry,false,printedCardMatches,repeatSingleRead);
+        recognize(frame,epoch,fullRetry,false,printedCardMatches);
     }
 
     private void beginVerification(long now,boolean printedCardMatches) {
@@ -407,7 +400,7 @@ public final class CaptureService extends Service {
         if (pickup || (!bodyProven && !layout.running()) || layout.needsRead(now,lastLayoutCheck,sameScreen)) {
             layout.start(now,pickup);
             layout.matched(now,bodyProven);
-            recognize(frame,generation,pickup,true,bodyProven,false);
+            recognize(frame,generation,pickup,true,bodyProven);
         } else {
             layout.matched(now,bodyProven);
             frame.recycle();
@@ -522,8 +515,7 @@ public final class CaptureService extends Service {
         }
     }
 
-    private void recognize(Bitmap frame,int epoch,boolean fullRetry,boolean tracked,boolean printedCardMatches,
-                           boolean repeatSingleRead) {
+    private void recognize(Bitmap frame,int epoch,boolean fullRetry,boolean tracked,boolean printedCardMatches) {
         long started=SystemClock.elapsedRealtime();
         byte[] capturedDigest=currentDigest;
         int longest=Math.max(frame.getWidth(),frame.getHeight());
@@ -590,8 +582,6 @@ public final class CaptureService extends Service {
                         exteriorToVerify=selected.exterior;
                         if (selected.addresses!=null && !selected.addresses.destination.isEmpty() && singleCard) {
                             heldBodyToVerify=selected.body;
-                            heldBodyToken=printedCardMatches ? offerSession.currentToken() : -1;
-                            consecutiveSingleReads=repeatSingleRead;
                         }
                         verifiedRead=result;
                         pendingRecognition=true;
@@ -643,6 +633,15 @@ public final class CaptureService extends Service {
         }
     }
 
+    enum FrameProof {
+        CONFIRMED, PRINT_ONLY, NONE;
+
+        static FrameProof assess(boolean currentLayoutConfirmed,boolean printStillVisible) {
+            if (currentLayoutConfirmed) return CONFIRMED;
+            return printStillVisible ? PRINT_ONLY : NONE;
+        }
+    }
+
     static final class Publication<T> {
         private long token=-1, sample, resultSample=-1;
         private T displayed;
@@ -657,6 +656,11 @@ public final class CaptureService extends Service {
         void dataReceived(long offer) { if (offer==token) resultSample=sample; }
         boolean needsAnotherSample() { return token>=0 && sample<=resultSample; }
         void suspend() { displayed=null; }
+        boolean suspendIfUnproven(boolean printedCardMatches) {
+            if (printedCardMatches) return false;
+            suspend();
+            return true;
+        }
         T displayed() { return displayed; }
         T publish(long confirmed,Supplier<T> snapshot) {
             if (token<0 || confirmed!=token || needsAnotherSample()) return null;
@@ -952,8 +956,6 @@ public final class CaptureService extends Service {
         verifiedRead=null;
         digestToVerify=null;
         heldBodyToVerify=null;
-        heldBodyToken=-1;
-        consecutiveSingleReads=false;
         fingerprintToVerify=null;
         exteriorToVerify=null;
         pendingRecognition=false;

@@ -20,6 +20,7 @@ final class OverlayUiCheck {
             + "entrada pelo portão principal do terminal de transporte no bairro de São Paulo";
     private static final String ROUTE_SUMMARY = "Pedidos de tapa-buraco em ruas do percurso estimado";
     private static final String ROUTE_END = "Fim dos registros do caminho.";
+    private static final String UPDATED_ROUTE_END = "Registros do caminho atualizados.";
     private static final String LONG_ROUTE = String.join("", Collections.nCopies(24,
             "Pedido registrado no caminho estimado, com data e fonte.\n")) + ROUTE_END;
 
@@ -80,6 +81,30 @@ final class OverlayUiCheck {
         body.scrollTo(0, body.getChildAt(0).getHeight());
         check(body.getScrollY() > 0 && !body.canScrollVertically(1), "Cannot reach the end of details");
         check(stopPosition.equals(boundsIn(panel, stop)), "Stop action moved while the body scrolled");
+
+        body.scrollTo(0, body.getScrollY() / 2);
+        int scrollBeforeUpdate = body.getScrollY();
+        check(scrollBeforeUpdate > 0, "Expected details to be scrolled before the update");
+        RoutePavementClient.Result updated = new RoutePavementClient.Result(
+                ROUTE_SUMMARY, LONG_ROUTE.replace(ROUTE_END, UPDATED_ROUTE_END), true);
+        panel.renderOffer(1, destination, ROUTE_SUMMARY, updated);
+        layout(panel, params, usableHeight);
+        checkVisibleAction(themed, panel, "Recolher");
+        check(body.getScrollY() == scrollBeforeUpdate, "Same offer lost its scroll position");
+        check(find(body, v -> text(v).contains(UPDATED_ROUTE_END)) != null, "Open details did not update");
+        check(find(body, v -> text(v).contains(ROUTE_END)) == null, "Open details retained the previous route");
+
+        panel.suspendOffer();
+        layout(panel, params, usableHeight);
+        check(find(body, v -> text(v).contains(LONG_ADDRESS) || text(v).contains(UPDATED_ROUTE_END)) == null,
+                "Expanded offer details remained visible during reconfirmation");
+        check(find(panel, v -> v instanceof Button && ("Detalhes".equals(text(v)) || "Recolher".equals(text(v)))) == null,
+                "Details action remained visible during reconfirmation");
+        checkVisibleAction(themed, panel, "Parar").performClick();
+        check(stopCalls[0] == 1, "Stop callback did not work during reconfirmation");
+
+        panel.renderOffer(1, destination, ROUTE_SUMMARY, updated);
+        layout(panel, params, usableHeight);
         checkVisibleAction(themed, panel, "Recolher").performClick();
 
         layout(panel, params, usableHeight);
@@ -87,17 +112,21 @@ final class OverlayUiCheck {
         checkVisibleAction(themed, panel, "Detalhes").performClick();
         layout(panel, params, usableHeight);
         body.scrollTo(0, body.getChildAt(0).getHeight());
+        check(body.getScrollY() > 0, "Expected the old offer to be expanded and scrolled before replacement");
 
         DestinationPresentation next = DestinationPresentation.from(null, null, "Outro destino", false, true);
         panel.renderOffer(2, next, "Calculando rota…", null);
         layout(panel, params, usableHeight);
         checkVisibleAction(themed, panel, "Detalhes");
+        check(find(panel, v -> v instanceof Button && "Recolher".equals(text(v))) == null,
+                "New offer inherited the expanded state");
         check(body.getScrollY() == 0, "New offer inherited the previous scroll position");
-        check(find(panel, v -> text(v).contains(ROUTE_END) || text(v).contains(ROUTE_SUMMARY)) == null,
+        check(find(panel, v -> text(v).contains(ROUTE_END) || text(v).contains(UPDATED_ROUTE_END)
+                        || text(v).contains(ROUTE_SUMMARY)) == null,
                 "New offer inherited the previous route");
 
         checkVisibleAction(themed, panel, "Parar").performClick();
-        check(stopCalls[0] == 1, "Stop callback was not called exactly once");
+        check(stopCalls[0] == 2, "Stop callback was not called exactly once per click");
 
         int narrowWidth = dp(themed, 216);
         panel.fitWindow(params, narrowWidth, usableHeight);
