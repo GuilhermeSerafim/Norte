@@ -15,6 +15,15 @@ import java.util.concurrent.TimeoutException;
 final class UpstreamResponse {
     private UpstreamResponse() {}
 
+    static final class UnexpectedStatus extends IOException {
+        final int status;
+
+        UnexpectedStatus(int status) {
+            super("Unexpected upstream HTTP status " + status);
+            this.status = status;
+        }
+    }
+
     static byte[] read(HttpClient client, HttpRequest request, int maxBytes)
             throws InterruptedException, ExecutionException, TimeoutException {
         long timeout = request.timeout().orElseThrow().toNanos();
@@ -45,8 +54,8 @@ final class UpstreamResponse {
         @Override public void onSubscribe(Flow.Subscription subscription) {
             this.subscription = subscription;
             if (status != 200) {
+                body.onError(new UnexpectedStatus(status));
                 subscription.cancel();
-                body.onError(new IOException("Resposta HTTP inesperada do serviço externo."));
                 return;
             }
             body.onSubscribe(subscription);

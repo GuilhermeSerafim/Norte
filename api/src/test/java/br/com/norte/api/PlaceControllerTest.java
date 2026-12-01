@@ -9,7 +9,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -18,6 +22,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PlaceControllerTest {
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void logsProviderStatusWithoutTheAddressOrResponseBody(CapturedOutput output) throws Exception {
+        var photon = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        photon.createContext("/api/", exchange -> {
+            byte[] body = "private-provider-detail".getBytes(StandardCharsets.UTF_8);
+            try (exchange) {
+                exchange.sendResponseHeaders(403, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        photon.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + photon.getAddress().getPort() + "/api/";
+            var api = MockMvcBuilders.standaloneSetup(new PlaceController(new ObjectMapper(), endpoint)).build();
+            api.perform(get("/api/v1/places").param("q", "Private-Test-Address-123").param("fresh", "true"))
+                    .andExpect(status().isServiceUnavailable());
+            assertThat(output.getAll()).contains("provider=photon", "status=403")
+                    .doesNotContain("Private-Test-Address-123", "private-provider-detail");
+        } finally {
+            photon.stop(0);
+        }
+    }
+
     @Test void repeatedFreshSearchesReachPhotonEvenWithARecentCachedResult() throws Exception {
         var requests=new AtomicInteger();
         var photon=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

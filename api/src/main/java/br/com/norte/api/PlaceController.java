@@ -13,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1")
 public class PlaceController {
+    private static final Logger LOG = LoggerFactory.getLogger(PlaceController.class);
     private static final int MAX_RESPONSE_BYTES = 1_000_000;
     private final ObjectMapper json;
     private final String endpoint;
@@ -81,6 +84,15 @@ public class PlaceController {
             return result;
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            // Exception messages and request URIs can contain the driver's destination.
+            Throwable cause = e;
+            while (cause.getCause() != null) cause = cause.getCause();
+            if (cause instanceof UpstreamResponse.UnexpectedStatus response) {
+                LOG.warn("Place lookup failed provider=photon status={}", response.status);
+            } else {
+                LOG.warn("Place lookup failed provider=photon failure={} cause={}",
+                        e.getClass().getSimpleName(), cause.getClass().getSimpleName());
+            }
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "A busca de endereços está indisponível. Tente novamente.");
         }
