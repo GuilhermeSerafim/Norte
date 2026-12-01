@@ -87,8 +87,9 @@ public class DestinationContextTest {
     }
 
     @Test public void namesTheReadDestinationWhenThereIsNoLocalCoverage() {
-        assertEquals("Praia Grande\nSem dados locais", DestinationContext.unknownSummary("Praia Grande"));
-        assertEquals("Av Guarulhos 3810, Guarulhos - SP, Brasil\nSem dados locais",
+        assertEquals("Praia Grande\nHistórico do destino indisponível",
+                DestinationContext.unknownSummary("Praia Grande"));
+        assertEquals("Av Guarulhos 3810, Guarulhos - SP, Brasil\nHistórico do destino indisponível",
                 DestinationContext.unknownSummary("Av Guarulhos 3810,\nGuarulhos - SP, Brasil"));
     }
     @Test public void countsUnknownHoursAndIncludesOnlyCellsWithinOneKilometer() throws IOException {
@@ -113,7 +114,7 @@ public class DestinationContextTest {
         assertEquals(0, result.robberies);
         assertEquals(1, result.thefts);
         assertEquals(1, result.unknownHour);
-        assertTrue(result.summary().startsWith("1 furto de veículo · até 1 km"));
+        assertEquals("1 furto\nVeículos · histórico até 1 km",result.summary());
         assertFalse(result.summary().contains("SSP"));
         assertFalse(result.summary().contains("2026"));
         assertTrue(result.detail().startsWith("Nenhum roubo e 1 furto de veículo.\n"));
@@ -131,6 +132,7 @@ public class DestinationContextTest {
                 new FileInputStream("build/generated/assets/context/" + name));
         DestinationContext.Safety safety = context.safetyAt(new DestinationContext.Point(-23.6234167,-46.6985436));
         assertEquals(3,safety.robberies); assertEquals(94,safety.thefts);
+        assertEquals("3 roubos · 94 furtos\nVeículos · histórico até 1 km",safety.summary());
         assertTrue(safety.detail().startsWith("3 roubos e 94 furtos de veículos.\nSegurança Pública de SP (SSP) · "));
         assertEquals(1,context.safetyAt(new DestinationContext.Point(-23.5874,-46.6576)).robberies);
         assertFalse(context.contains(new DestinationContext.Point(-23.46,-46.53))); // Guarulhos

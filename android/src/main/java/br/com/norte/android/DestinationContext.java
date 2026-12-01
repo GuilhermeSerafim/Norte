@@ -29,7 +29,7 @@ final class DestinationContext {
             local.shoppingCenters();
         },"base-territorial").start();
     }
-    static final String UNKNOWN = "Sem dados locais";
+    static final String UNKNOWN = "Histórico do destino indisponível";
     static String unknownSummary(String address) {
         String line=address.trim().replaceAll("\\s+"," ");
         if(line.length()>90) line=line.substring(0,89)+"…";
@@ -88,20 +88,35 @@ final class DestinationContext {
             this.robberies = robberies; this.thefts = thefts; this.unknownHour = unknownHour;
             this.period = period; this.periodEnd = periodEnd;
         }
-        String summary() {
-            String events = robberies > 0 ? robberies + (robberies == 1 ? " roubo de veículo" : " roubos de veículo")
-                    : thefts > 0 ? thefts + (thefts == 1 ? " furto de veículo" : " furtos de veículo") : "Sem registros no período";
-            return events + " · até 1 km" + (isStale() ? " · base antiga" : "");
+
+        boolean hasVehicleRecords() {
+            return robberies>0 || thefts>0;
         }
+
+        String summary() {
+            String radius=" · até 1 km";
+            if (!hasVehicleRecords()) return "Sem registros de roubo ou furto de veículos"+radius;
+
+            StringJoiner records=new StringJoiner(" · ");
+            if (robberies>0) records.add(quantity(robberies,"roubo"));
+            if (thefts>0) records.add(quantity(thefts,"furto"));
+            return records+"\nVeículos · histórico até 1 km";
+        }
+
         String detail() {
             String counts="Nenhum roubo ou furto de veículo registrado.";
-            if (robberies>0 || thefts>0) {
-                String robbery=robberies==0 ? "Nenhum roubo" : robberies+(robberies==1 ? " roubo" : " roubos");
-                String theft=thefts==0 ? "nenhum furto" : thefts+(thefts==1 ? " furto" : " furtos");
+            if (hasVehicleRecords()) {
+                String robbery=robberies==0 ? "Nenhum roubo" : quantity(robberies,"roubo");
+                String theft=thefts==0 ? "nenhum furto" : quantity(thefts,"furto");
                 counts=robbery+" e "+theft+(robberies+thefts==1 ? " de veículo." : " de veículos.");
             }
             return counts+"\nSegurança Pública de SP (SSP) · "+period+(isStale() ? " · base antiga" : "");
         }
+
+        private static String quantity(int count,String noun) {
+            return count+" "+noun+(count==1 ? "" : "s");
+        }
+
         private boolean isStale() {
             return periodEnd.isBefore(LocalDate.now(ZoneId.of("America/Sao_Paulo")).minusDays(60));
         }
