@@ -3,6 +3,7 @@ package br.com.norte.api;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -22,6 +23,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PlaceControllerTest {
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void identifiesTlsFailuresFromTheExceptionChain(CapturedOutput output) throws Exception {
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor();
+             var socket = new ServerSocket()) {
+            socket.bind(new InetSocketAddress("127.0.0.1", 0));
+            workers.submit(() -> {
+                try (var peer = socket.accept()) {
+                    peer.setSoTimeout(3000);
+                    var input = new java.io.DataInputStream(peer.getInputStream());
+                    input.skipNBytes(3); // TLS record type and version.
+                    input.skipNBytes(input.readUnsignedShort());
+                    peer.getOutputStream().write("HTTP/1.1 400 Bad Request\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                }
+                return null;
+            });
+            String endpoint = "https://127.0.0.1:" + socket.getLocalPort() + "/api/";
+            var api = MockMvcBuilders.standaloneSetup(new PlaceController(new ObjectMapper(), endpoint)).build();
+            api.perform(get("/api/v1/places").param("q", "Private-TLS-Address"))
+                    .andExpect(status().isServiceUnavailable());
+            assertThat(output.getAll()).contains("provider=photon", "chain=ExecutionException>", "SSL")
+                    .doesNotContain("Private-TLS-Address");
+        }
+    }
+
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void logsProviderStatusWithoutTheAddressOrResponseBody(CapturedOutput output) throws Exception {

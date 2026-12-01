@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -85,16 +86,24 @@ public class PlaceController {
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             // Exception messages and request URIs can contain the driver's destination.
-            Throwable cause = e;
-            while (cause.getCause() != null) cause = cause.getCause();
-            if (cause instanceof UpstreamResponse.UnexpectedStatus response) {
-                LOG.warn("Place lookup failed provider=photon status={}", response.status);
-            } else {
-                LOG.warn("Place lookup failed provider=photon failure={} cause={}",
-                        e.getClass().getSimpleName(), cause.getClass().getSimpleName());
-            }
+            logLookupFailure(e);
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "A busca de endereços está indisponível. Tente novamente.");
         }
+    }
+
+    private static void logLookupFailure(Exception failure) {
+        var chain = new StringJoiner(">");
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof UpstreamResponse.UnexpectedStatus response) {
+                LOG.warn("Place lookup failed provider=photon status={}", response.status);
+                return;
+            }
+            chain.add(cause.getClass().getSimpleName());
+        }
+        var firstCause = failure.getCause() == null ? failure : failure.getCause();
+        var frames = firstCause.getStackTrace();
+        String origin = frames.length == 0 ? "unknown" : frames[0].getClassName() + "." + frames[0].getMethodName();
+        LOG.warn("Place lookup failed provider=photon chain={} origin={}", chain, origin);
     }
 }
