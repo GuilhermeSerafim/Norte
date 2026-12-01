@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.graphics.*;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.hardware.input.InputManager;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
@@ -34,6 +35,9 @@ import java.util.List;
 public final class CaptureService extends Service {
     private static final String CHANNEL = "leitura";
     private static final String STOP = "encerrar";
+    private static final long PANEL_HIDE_DELAY_MS = 50;
+    static final String CAPTURE_STATE_CHANGED = "br.com.norte.android.CAPTURE_STATE_CHANGED";
+    private static boolean captureActive;
     private static final byte[] PIXEL_ZEROES = new byte[16 * 1024];
     private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager windows;
@@ -46,6 +50,9 @@ public final class CaptureService extends Service {
     private ByteBuffer packedPixels;
     private byte[] lastDigest;
     private byte[] currentDigest;
+    private byte[] lastVisibleDigest;
+    private byte[] visibleDigestToVerify;
+    private long lastCleanCheck;
     private boolean retryFullFrame;
     private boolean pendingRecognition;
     private Runnable verifiedRead;
@@ -55,7 +62,6 @@ public final class CaptureService extends Service {
     private int generation;
     private final OfferSession offerSession=new OfferSession();
     private final RoutePavementClient routes=new RoutePavementClient(main);
-    private OfferNotification offerNotice;
     private boolean loggedDestination,loggedRoute;
     private boolean markerVisible, retriedAddress;
     private String destinationAddress="";
@@ -68,18 +74,19 @@ public final class CaptureService extends Service {
         renderOffer();
     };
     private final Runnable nextRead = this::startRead;
+    private final Runnable readCleanFrame = this::attachReader;
     private final Runnable expireResult = () -> {
         // A second OCR pass can outlive the displayed result without the card changing.
         // Withdraw stale UI, but keep the identity until a different or empty card is confirmed.
-        suspendOfferPresentation();
-        card.showWaiting(getString(R.string.norte_panel_waiting));
+        offerSession.suspendPresentation();
+        card.suspendOffer();
     };
-    private final Runnable frameTimeout = () -> finishRead("Sem imagem. Confira o compartilhamento e tente novamente.");
+    private final Runnable frameTimeout = () -> finishRead(R.string.norte_panel_no_image);
     private final MediaProjection.Callback events = new MediaProjection.Callback() {
         @Override public void onStop() { stopSelf(); }
         @Override public void onCapturedContentVisibilityChanged(boolean visible) {
             sharedVisible = visible;
-            if (!visible) invalidateRead("App compartilhado fora de vista.");
+            if (!visible) invalidateRead();
             else scheduleNext();
         }
         @Override public void onCapturedContentResize(int w, int h) {
@@ -87,7 +94,7 @@ public final class CaptureService extends Service {
             int oldW = width, oldH = height;
             setSize(w, h);
             if (display == null || (oldW == width && oldH == height)) return;
-            invalidateRead("Tamanho da tela atualizado.");
+            invalidateRead();
             display.resize(width, height, density);
         }
     };
@@ -116,12 +123,11 @@ public final class CaptureService extends Service {
             if (display == null) throw new IllegalStateException();
             recognizer = PilotOcr.get();
             showCard();
-            offerNotice=new OfferNotification(this);
             DestinationContext.warm(getApplicationContext().getAssets()::open);
             scheduleNext();
-            main.postDelayed(this::stopSelf, 300_000L);
+            setCaptureActive(true);
         } catch (RuntimeException error) {
-            Toast.makeText(this, "Leitura indisponível. Confira as permissões e inicie outra sessão.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.norte_capture_start_error, Toast.LENGTH_LONG).show();
             stopSelf();
         }
         return START_NOT_STICKY;
@@ -135,14 +141,16 @@ public final class CaptureService extends Service {
 
     private void startNotice() {
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Sessão de OCR", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.norte_capture_channel),
+                NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, CaptureService.class).setAction(STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification notice = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("Norte · leitura de ofertas")
-                .setContentText("Leitura do app compartilhado.")
-                .setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel, "Parar", stop).build();
+                .setContentTitle(getString(R.string.norte_capture_notice_title))
+                .setContentText(getString(R.string.norte_capture_notice_text))
+                .setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,
+                        getString(R.string.norte_capture_stop), stop).build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         else startForeground(1, notice);
     }
@@ -154,16 +162,20 @@ public final class CaptureService extends Service {
                     .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
             windows = panelContext.getSystemService(WindowManager.class);
         }
-        card = new OfferPanelLayout(panelContext, this::stopSelf);
+        card = new OfferPanelLayout(panelContext);
+        card.suspendOffer();
         card.setOnApplyWindowInsetsListener((view, insets) -> {
             view.post(this::updateCardBounds);
             return view.onApplyWindowInsets(insets);
         });
         cardLayout = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_SECURE,
                 PixelFormat.TRANSLUCENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            cardLayout.alpha = getSystemService(InputManager.class).getMaximumObscuringOpacityForTouch();
+        }
         cardLayout.gravity = Gravity.TOP | Gravity.END;
         updateCardBounds();
         windows.addView(card, cardLayout);
@@ -201,24 +213,20 @@ public final class CaptureService extends Service {
     }
 
     private void startRead() {
-        if (closed || reading) return;
-        if (!sharedVisible) {
-            card.showWaiting("Traga o app compartilhado para a frente.");
-            return;
-        }
+        if (closed || !sharedVisible || reading) return;
         reading = true;
         attachReader();
     }
 
     private void attachReader() {
-        if (closed || !reading) return;
+        if (closed || !sharedVisible || !reading) return;
         try {
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
             reader.setOnImageAvailableListener(this::onFrame, main);
             display.setSurface(reader.getSurface());
             main.postDelayed(frameTimeout, 4500);
         } catch (RuntimeException error) {
-            finishRead("Captura indisponível. Reinicie a leitura.");
+            finishRead(R.string.norte_panel_capture_unavailable);
         }
     }
 
@@ -227,10 +235,10 @@ public final class CaptureService extends Service {
         if (!closed && sharedVisible && !reading) main.postDelayed(nextRead, 450);
     }
 
-    private void invalidateRead(String message) {
+    private void invalidateRead() {
         generation++;
-        main.removeCallbacks(expireResult);
-        if (card != null) finishRead(message);
+        retryFullFrame = false;
+        if (card != null) finishRead(0);
     }
 
     private void onFrame(ImageReader source) {
@@ -240,11 +248,10 @@ public final class CaptureService extends Service {
             if (image == null) return;
             frame = copyPixels(image);
         } catch (RuntimeException error) {
-            finishRead("Falha ao ler a imagem. Tente novamente.");
+            finishRead(R.string.norte_panel_image_error);
             return;
         }
         releaseFrame();
-        card.setVisibility(View.VISIBLE);
         if (verifiedRead!=null) {
             Runnable result=verifiedRead;
             verifiedRead=null;
@@ -259,21 +266,36 @@ public final class CaptureService extends Service {
             // This read no longer describes the frame. Keep the previous context until
             // the current frame confirms its own offer identity.
         }
-        if (offerSession.currentToken()>=0 && lastDigest!=null && Arrays.equals(lastDigest,currentDigest)) {
+        boolean panelVisible = card.getVisibility() == View.VISIBLE;
+        boolean sameCleanFrame = Arrays.equals(lastDigest, currentDigest);
+        boolean sameVisibleFrame = panelVisible && Arrays.equals(lastVisibleDigest, currentDigest)
+                && SystemClock.elapsedRealtime() - lastCleanCheck < OfferSession.LIMIT_MS;
+        if (offerSession.currentToken() >= 0 && lastDigest != null && (sameCleanFrame || sameVisibleFrame)) {
+            if (!panelVisible) {
+                lastVisibleDigest = visibleDigestToVerify;
+                lastCleanCheck = SystemClock.elapsedRealtime();
+            }
+            visibleDigestToVerify = null;
             frame.recycle();
-            pendingRecognition=false;
+            pendingRecognition = false;
             offerSession.confirmFrame();
             finishConfirmedFrame();
             return;
         }
-        suspendOfferPresentation();
-        int epoch = generation;
-        pendingRecognition=true;
-        if (offerSession.currentToken()>=0) {
-            // Keep the overlay footprint stable while checking a changed frame.
-            card.suspendOffer();
+        offerSession.suspendPresentation();
+        pendingRecognition = true;
+        card.suspendOffer();
+        if (panelVisible) {
+            // Full-screen capture can replace the secure panel with a black rectangle. Check the
+            // whole frame with the panel hidden before treating its shadow as a new offer.
+            visibleDigestToVerify = currentDigest;
+            frame.recycle();
+            main.postDelayed(readCleanFrame, PANEL_HIDE_DELAY_MS);
+            return;
         }
-        recognize(frame,epoch);
+        visibleDigestToVerify = null;
+        lastVisibleDigest = null;
+        recognize(frame, generation);
     }
 
     private static final class CardRead {
@@ -319,7 +341,7 @@ public final class CaptureService extends Service {
                     if (closed || epoch != generation) return;
                     pendingRecognition=false;
                     if (!task.isSuccessful()) {
-                        finishRead("O leitor de texto falhou. Tente novamente.");
+                        finishRead(R.string.norte_panel_read_error);
                         return;
                     }
                     CardRead selected=task.getResult();
@@ -339,53 +361,44 @@ public final class CaptureService extends Service {
         } catch (RuntimeException error) {
             if (preview!=frame) preview.recycle();
             frame.recycle();
-            finishRead("Falha ao iniciar o leitor de texto.");
+            finishRead(R.string.norte_panel_read_error);
         }
     }
 
     private void clearOffer() {
         offerSession.clear();
-        if(offerNotice!=null) offerNotice.clear();
         lastDigest=null;
+        lastVisibleDigest = null;
         routes.cancel();
         main.removeCallbacks(routeTimeout);
-        card.clearOffer();
-    }
-
-    private void suspendOfferPresentation() {
-        offerSession.suspendPresentation();
-        if (offerNotice!=null) offerNotice.suspend();
+        card.suspendOffer();
     }
 
     private void renderOffer() {
-        if(!offerSession.isPresentable() || closed || pendingRecognition) return;
+        if(!offerSession.isPresentable() || closed || !sharedVisible || pendingRecognition) return;
         DestinationContext local=DestinationContext.cached;
         AddressGeocoder.Match match=offerSession.destinationMatch;
         DestinationContext.Safety safety=local==null || match==null ? null : local.safetyAt(match.point);
         DestinationPresentation destination=DestinationPresentation.from(safety,match,destinationAddress,markerVisible,local!=null);
         RoutePavementClient.Result pavement=offerSession.pavement;
-        String routeSummary=pavement==null ? "Calculando rota…" : pavement.summary;
-        if (offerNotice!=null && (markerVisible || match!=null)) {
-            offerNotice.show(offerSession.currentToken(),destination.summary,routeSummary);
-        }
         if(BuildConfig.DEBUG && !loggedDestination && destination.hasHistory) {
             android.util.Log.i("NortePilot","Destino exibido");
             loggedDestination=true;
         }
         if(BuildConfig.DEBUG && !loggedRoute && pavement!=null) {
-            android.util.Log.i("NortePilot",pavement.summary.equals(RoutePavementClient.UNAVAILABLE) ?
+            android.util.Log.i("NortePilot",pavement.unavailable ?
                     "Percurso indisponível":"Percurso exibido");
             loggedRoute=true;
         }
-        card.renderOffer(offerSession.currentToken(), destination, routeSummary, pavement);
+        card.renderOffer(destination, pavement);
     }
 
     private void showSafety(String visible,DriverOffer.Addresses addresses,boolean marker,long parsedAt,boolean fullResolution) {
         DriverOffer offer = DriverOffer.parse(visible);
         if (addresses==null || addresses.destination.isEmpty()) {
             retryFullFrame=!retryFullFrame;
-            String message=DriverOffer.multipleCards(visible) ? "Mais de uma oferta na tela."
-                    : offer!=null ? "Oferta lida · destino ilegível" : getString(R.string.norte_panel_waiting);
+            int message=DriverOffer.multipleCards(visible) ? R.string.norte_panel_multiple_offers
+                    : offer!=null ? R.string.norte_panel_unreadable_destination : 0;
             finishRead(message);
             return;
         }
@@ -395,7 +408,6 @@ public final class CaptureService extends Service {
         long token=offerSession.observe(addresses.pickup,addresses.destination,
                 offer==null ? 0 : (int)Math.round(offer.fare*100),parsedAt);
         if(token!=previousToken) {
-            if(offerNotice!=null) offerNotice.clear();
             routes.cancel(); main.removeCallbacks(routeTimeout);
             loggedDestination=false; loggedRoute=false;
             retriedAddress=false;
@@ -443,7 +455,7 @@ public final class CaptureService extends Service {
 
     private void finishConfirmedFrame() {
         main.removeCallbacks(expireResult);
-        reading=false; card.setVisibility(View.VISIBLE);
+        reading=false;
         renderOffer(); scheduleNext();
         main.postDelayed(expireResult,OfferSession.LIMIT_MS);
     }
@@ -512,6 +524,7 @@ public final class CaptureService extends Service {
     }
 
     private void releaseFrame() {
+        main.removeCallbacks(readCleanFrame);
         main.removeCallbacks(frameTimeout);
         if (reader != null) {
             if (display != null) {
@@ -522,23 +535,22 @@ public final class CaptureService extends Service {
         }
     }
 
-    private void finishRead(String message) {
+    private void finishRead(int guidance) {
         verifiedRead=null;
         digestToVerify=null;
+        visibleDigestToVerify = null;
         pendingRecognition=false;
         releaseFrame();
         if (closed) return;
         clearOffer();
         main.removeCallbacks(expireResult);
         reading = false;
-        card.setVisibility(View.VISIBLE);
-        card.showWaiting(message);
+        if (guidance != 0 && sharedVisible) card.showWaiting(getString(guidance));
         scheduleNext();
     }
 
     @Override public void onDestroy() {
         closed = true;
-        if(offerNotice!=null) offerNotice.clear();
         routes.close();
         main.removeCallbacksAndMessages(null);
         releaseFrame();
@@ -549,7 +561,18 @@ public final class CaptureService extends Service {
             projection.stop();
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
+        setCaptureActive(false);
         super.onDestroy();
+    }
+
+    static boolean isCaptureActive() {
+        return captureActive;
+    }
+
+    private void setCaptureActive(boolean active) {
+        if (captureActive == active) return;
+        captureActive = active;
+        sendBroadcast(new Intent(CAPTURE_STATE_CHANGED).setPackage(getPackageName()));
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }

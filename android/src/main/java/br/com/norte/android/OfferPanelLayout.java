@@ -4,220 +4,155 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
-import android.text.SpannableStringBuilder;
+import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
-import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Reserves room for the actions before measuring the scrollable offer content. */
-final class OfferPanelLayout extends ViewGroup {
-    private final ScrollView body;
-    private final LinearLayout actions;
-    private final TextView status, destinationRow, routeRow, detailBody;
-    private final Button details, stop;
-    private final ColorStateList ivory, amber;
-    private int maxHeight;
-    private long offerToken = -1;
-    private boolean expanded;
-    private DestinationPresentation destination;
-    private String routeSummary;
-    private RoutePavementClient.Result pavement;
+/** Read-only overlay. The ride app keeps all touch input, including taps inside this window. */
+final class OfferPanelLayout extends LinearLayout {
+    private final TextView destinationRow, routeRow, status;
+    private int destinationIcon;
+    private int maxWidth = Integer.MAX_VALUE;
+    private int maxHeight = Integer.MAX_VALUE;
 
-    OfferPanelLayout(Context context, Runnable onStop) {
+    OfferPanelLayout(Context context) {
         super(context);
-        ivory = ColorStateList.valueOf(context.getColor(R.color.norte_ivory));
-        amber = ColorStateList.valueOf(context.getColor(R.color.norte_amber));
-        setBackgroundColor(context.getColor(R.color.norte_ink));
+        setOrientation(VERTICAL);
+        setFocusable(false);
+        setPadding(dp(9), dp(4), dp(9), dp(4));
+        setBackgroundResource(R.drawable.norte_panel_surface);
+        destinationRow = addRow();
+        routeRow = addRow();
+        routeRow.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_pavement, 0, 0, 0);
+        status = addRow();
+        status.setTextColor(context.getColor(R.color.norte_panel_muted));
+        setVisibility(GONE);
+    }
 
-        body = new ScrollView(context);
-        LinearLayout content = new LinearLayout(context);
-        content.setOrientation(LinearLayout.VERTICAL);
-        body.addView(content, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addView(body, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        status = row(content, 0);
-        destinationRow = row(content, R.drawable.ic_destination);
-        routeRow = row(content, R.drawable.ic_pavement);
-        detailBody = row(content, 0);
-
-        actions = new LinearLayout(context);
-        addView(actions, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        details = action(R.string.norte_panel_details, 3);
-        details.setOnClickListener(view -> {
-            expanded = !expanded;
-            body.scrollTo(0, 0);
-            render();
-        });
-        stop = action(R.string.norte_panel_stop, 2);
-        stop.setOnClickListener(view -> onStop.run());
-        refreshDimensions();
-        showWaiting(context.getString(R.string.norte_panel_waiting));
+    private TextView addRow() {
+        TextView row = new TextView(getContext());
+        row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        row.setTextColor(getContext().getColor(R.color.norte_home_background));
+        row.setTextSize(14);
+        row.setIncludeFontPadding(false);
+        row.setPadding(0, dp(2), 0, dp(2));
+        row.setEllipsize(TextUtils.TruncateAt.END);
+        row.setCompoundDrawablePadding(dp(6));
+        row.setCompoundDrawableTintList(ColorStateList.valueOf(getContext().getColor(R.color.norte_panel_icon)));
+        row.setVisibility(GONE);
+        addView(row, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        return row;
     }
 
     void fitWindow(WindowManager.LayoutParams window, int usableWidth, int usableHeight) {
-        window.width = Math.max(1, Math.min(dp(235), usableWidth));
-        window.y = dp(8);
-        int heightLimit = Math.max(1, usableHeight / 2 - window.y);
-        if (maxHeight == heightLimit) return;
-        maxHeight = heightLimit;
-        requestLayout();
+        window.width = WindowManager.LayoutParams.WRAP_CONTENT;
+        window.x = dp(6);
+        window.y = dp(6);
+        float fontScale = getResources().getConfiguration().fontScale;
+        int width = Math.max(1, Math.min(dp(Math.min(300, Math.round(216 * fontScale))),
+                usableWidth - 2 * window.x));
+        int height = Math.max(1, usableHeight / 2 - window.y);
+        if (width != maxWidth || height != maxHeight) {
+            maxWidth = width;
+            maxHeight = height;
+            requestLayout();
+        }
     }
 
     @Override protected void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        refreshDimensions();
-    }
-
-    private void refreshDimensions() {
-        setPadding(dp(8), dp(4), dp(8), dp(4));
-        status.setTextSize(14);
-        destinationRow.setTextSize(15);
-        routeRow.setTextSize(14);
-        detailBody.setTextSize(14);
-        for (TextView row : new TextView[] {status, destinationRow, routeRow, detailBody}) {
-            row.setPadding(0, dp(4), dp(4), dp(4));
-            row.setCompoundDrawablePadding(dp(6));
-        }
-        for (Button button : new Button[] {details, stop}) {
-            button.setTextSize(14);
-            button.setMinimumHeight(dp(48));
-            button.setMinimumWidth(dp(48));
-            button.setPadding(dp(4), dp(4), dp(4), dp(4));
-        }
+        for (int i = 0; i < getChildCount(); i++) ((TextView) getChildAt(i)).setTextSize(14);
     }
 
     void showWaiting(String message) {
-        status.setText(message);
-        status.setVisibility(VISIBLE);
         destinationRow.setVisibility(GONE);
         routeRow.setVisibility(GONE);
-        detailBody.setVisibility(GONE);
-        details.setVisibility(GONE);
-        body.scrollTo(0, 0);
-    }
-
-    void clearOffer() {
-        if (offerToken < 0) return;
-        offerToken = -1;
-        expanded = false;
-        destination = null;
-        routeSummary = null;
-        pavement = null;
-        routeRow.setText(null);
-        destinationRow.setText(null);
-        detailBody.setText(null);
+        bind(status, message, 0);
+        setVisibility(VISIBLE);
     }
 
     void suspendOffer() {
-        if (destinationRow.getVisibility() == VISIBLE) destinationRow.setVisibility(INVISIBLE);
-        if (routeRow.getVisibility() == VISIBLE) routeRow.setVisibility(INVISIBLE);
-        if (detailBody.getVisibility() == VISIBLE) detailBody.setVisibility(INVISIBLE);
-        if (details.getVisibility() == VISIBLE) details.setVisibility(INVISIBLE);
+        setVisibility(GONE);
     }
 
-    void renderOffer(long token, DestinationPresentation nextDestination, String nextRouteSummary,
-                     RoutePavementClient.Result nextPavement) {
-        if (offerToken != token) {
-            offerToken = token;
-            expanded = false;
-            body.scrollTo(0, 0);
+    void renderOffer(DestinationPresentation destination, RoutePavementClient.Result pavement) {
+        if (destination.hasWarning) {
+            int icon = destination.hasVehicleRecords ? R.drawable.ic_vehicle_crime : R.drawable.ic_destination;
+            if (destinationIcon != icon) {
+                destinationRow.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+                destinationIcon = icon;
+            }
         }
-        destination = nextDestination;
-        routeSummary = nextRouteSummary;
-        pavement = nextPavement;
-        render();
+        bind(destinationRow, destination.hasWarning ? destination.summary : null, R.string.norte_panel_destination);
+        bind(routeRow, pavement != null && pavement.hasRepair ? pavement.summary : null, R.string.norte_panel_route);
+        int notice = coverageNotice(destination.unavailable, pavement);
+        bind(status, notice == 0 ? null : getResources().getString(notice), 0);
+        setVisibility(destinationRow.getVisibility() == VISIBLE || routeRow.getVisibility() == VISIBLE
+                || notice != 0 ? VISIBLE : GONE);
     }
 
-    private void render() {
-        status.setVisibility(GONE);
-        destinationRow.setVisibility(expanded ? GONE : VISIBLE);
-        routeRow.setVisibility(expanded ? GONE : VISIBLE);
-        detailBody.setVisibility(expanded ? VISIBLE : GONE);
-        details.setVisibility(VISIBLE);
-        setText(details, getContext().getText(expanded ? R.string.norte_panel_collapse : R.string.norte_panel_details));
-
-        if (expanded) {
-            SpannableStringBuilder sections = new SpannableStringBuilder();
-            appendSection(sections, R.string.norte_panel_near_destination, destination.detail);
-            sections.append("\n\n");
-            appendSection(sections, R.string.norte_panel_estimated_route, pavement == null ? routeSummary : pavement.detail);
-            setText(detailBody, sections);
-        } else {
-            if (detailBody.length() > 0) detailBody.setText(null);
-            renderRow(destinationRow, R.string.norte_panel_destination, destination.summary, destination.hasWarning);
-            renderRow(routeRow, R.string.norte_panel_route, routeSummary, pavement != null && pavement.hasRepair);
+    private static int coverageNotice(boolean missingDestination, RoutePavementClient.Result pavement) {
+        if (pavement != null && pavement.unavailable) {
+            return missingDestination ? R.string.norte_panel_no_coverage : R.string.norte_panel_no_route;
         }
-    }
-
-    private void renderRow(TextView row, int title, String summary, boolean warning) {
-        SpannableStringBuilder text = new SpannableStringBuilder();
-        appendSection(text, title, summary);
-        setText(row, text);
-        ColorStateList color = warning ? amber : ivory;
-        if (row.getTextColors() != color || row.getCompoundDrawableTintList() != color) {
-            row.setTextColor(color);
-            row.setCompoundDrawableTintList(color);
+        if (pavement != null && pavement.partialCoverage) {
+            return missingDestination ? R.string.norte_panel_partial_no_destination : R.string.norte_panel_partial;
         }
+        return missingDestination ? R.string.norte_panel_no_destination : 0;
     }
 
-    private void appendSection(SpannableStringBuilder text, int title, String copy) {
-        text.append(getContext().getString(title), new StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.append('\n').append(copy);
-    }
-
-    private static void setText(TextView row, CharSequence text) {
-        if (!TextUtils.equals(row.getText(), text)) row.setText(text);
-    }
-
-    private TextView row(LinearLayout content, int icon) {
-        TextView row = new TextView(getContext());
-        row.setTextColor(ivory);
-        row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
-        content.addView(row, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        return row;
-    }
-
-    private Button action(int label, int weight) {
-        Button button = new Button(getContext());
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextColor(getContext().getColor(R.color.norte_ink));
-        button.setBackgroundTintList(ivory);
-        button.setGravity(Gravity.CENTER);
-        actions.addView(button, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, weight));
-        return button;
+    private void bind(TextView row, String message, int spokenLabel) {
+        if (message == null) {
+            row.setVisibility(GONE);
+            return;
+        }
+        if (!TextUtils.equals(row.getText(), message)) {
+            int lineBreak = message.indexOf('\n');
+            if (row == destinationRow && destinationIcon == R.drawable.ic_vehicle_crime && lineBreak > 0) {
+                SpannableString history = new SpannableString(message);
+                history.setSpan(new StyleSpan(Typeface.BOLD), 0, lineBreak, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                history.setSpan(new RelativeSizeSpan(0.9f), lineBreak + 1, history.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                row.setText(history);
+            } else {
+                row.setText(message);
+            }
+            if (spokenLabel != 0) {
+                row.setContentDescription(getResources().getString(spokenLabel) + ". " + message);
+            }
+        }
+        row.setVisibility(VISIBLE);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int width = MeasureSpec.getSize(widthSpec);
-        int height = maxHeight;
-        if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
-            height = Math.min(height, MeasureSpec.getSize(heightSpec));
+        int height = limit(heightSpec, maxHeight);
+        int visibleRows = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i).getVisibility() == VISIBLE) visibleRows++;
         }
-
-        int horizontalPadding = getPaddingLeft() + getPaddingRight();
-        int verticalPadding = getPaddingTop() + getPaddingBottom();
-        int innerWidth = MeasureSpec.makeMeasureSpec(Math.max(0, width - horizontalPadding), MeasureSpec.EXACTLY);
-        actions.measure(innerWidth, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        int bodyLimit = Math.max(0, height - verticalPadding - actions.getMeasuredHeight());
-        body.measure(innerWidth, MeasureSpec.makeMeasureSpec(bodyLimit, MeasureSpec.AT_MOST));
-        setMeasuredDimension(width, resolveSize(Math.min(height,
-                verticalPadding + actions.getMeasuredHeight() + body.getMeasuredHeight()), heightSpec));
+        if (visibleRows > 0) {
+            int rowHeight = (height - getPaddingTop() - getPaddingBottom()) / visibleRows;
+            for (int i = 0; i < getChildCount(); i++) {
+                TextView row = (TextView) getChildAt(i);
+                int padding = Math.max(0, Math.min(dp(2), (rowHeight - row.getLineHeight() - 1) / 2));
+                if (row.getPaddingTop() != padding) row.setPadding(0, padding, 0, padding);
+                int textHeight = rowHeight - 2 * padding;
+                int lines = Math.max(1, Math.min(3, textHeight / row.getLineHeight()));
+                if (row.getMaxLines() != lines) row.setMaxLines(lines);
+            }
+        }
+        super.onMeasure(MeasureSpec.makeMeasureSpec(limit(widthSpec, maxWidth), MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
     }
 
-    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-        int start = getPaddingLeft();
-        int end = right - left - getPaddingRight();
-        int bodyTop = getPaddingTop();
-        int bodyBottom = bodyTop + body.getMeasuredHeight();
-        body.layout(start, bodyTop, end, bodyBottom);
-        actions.layout(start, bodyBottom, end, bodyBottom + actions.getMeasuredHeight());
+    private static int limit(int spec, int cap) {
+        return MeasureSpec.getMode(spec) == MeasureSpec.UNSPECIFIED ? cap : Math.min(cap, MeasureSpec.getSize(spec));
     }
 
     private int dp(int value) {

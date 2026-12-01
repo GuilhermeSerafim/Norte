@@ -3,133 +3,198 @@ package br.com.norte.android;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.concurrent.FutureTask;
 import java.util.function.Predicate;
 
 final class OverlayUiCheck {
-    private static final String LONG_ADDRESS = "Avenida Professor Antônio de Almeida da Silva, "
-            + "entrada pelo portão principal do terminal de transporte no bairro de São Paulo";
-    private static final String ROUTE_SUMMARY = "Pedidos de tapa-buraco em ruas do percurso estimado";
-    private static final String ROUTE_END = "Fim dos registros do caminho.";
-    private static final String LONG_ROUTE = String.join("", Collections.nCopies(24,
-            "Pedido registrado no caminho estimado, com data e fonte.\n")) + ROUTE_END;
+    private static final String ADDRESS = "Avenida Professor Antônio de Almeida da Silva, São Paulo";
+    private static final String STREET = "Rua Professora Maria Aparecida de Almeida e Silva";
+    private static final LocalDate SOURCE_DATE = LocalDate.of(2026, 10, 13);
 
     static void run(Instrumentation instrumentation) throws Exception {
         FutureTask<Void> assertions = new FutureTask<>(() -> {
-            verifyPanel(instrumentation.getTargetContext(), 1f);
-            verifyPanel(instrumentation.getTargetContext(), 2f);
+            for (float fontScale : new float[] {1f, 2f}) {
+                verifyPanel(instrumentation.getTargetContext(), fontScale, 216, 432);
+                verifyPanel(instrumentation.getTargetContext(), fontScale, 375, 432);
+                verifyPanel(instrumentation.getTargetContext(), fontScale, 432, 216);
+            }
             return null;
         });
         instrumentation.runOnMainSync(assertions);
         assertions.get();
     }
 
-    private static void verifyPanel(Context context, float fontScale) {
+    private static void verifyPanel(Context context, float fontScale, int widthDp, int heightDp) {
         Configuration config = new Configuration(context.getResources().getConfiguration());
         config.fontScale = fontScale;
+        config.orientation = widthDp < heightDp
+                ? Configuration.ORIENTATION_PORTRAIT : Configuration.ORIENTATION_LANDSCAPE;
         Context themed = context.createConfigurationContext(config);
-        int width = dp(themed, 320);
-        int usableHeight = dp(themed, 432);
-        int[] stopCalls = {0};
-        OfferPanelLayout panel = new OfferPanelLayout(themed, () -> stopCalls[0]++);
+        int width = dp(themed, widthDp);
+        int height = dp(themed, heightDp);
+        OfferPanelLayout panel = new OfferPanelLayout(themed);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-        panel.fitWindow(params, width, usableHeight);
-        check(params.width == dp(themed, 235), "Panel width changed");
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        panel.fitWindow(params, width, height);
+        check(params.width == ViewGroup.LayoutParams.WRAP_CONTENT
+                        && params.height == ViewGroup.LayoutParams.WRAP_CONTENT,
+                "Window must wrap panel content");
+        check(params.x == dp(themed, 6) && params.y == dp(themed, 6),
+                "Window must keep the expected insets");
+        check(panel.getVisibility() == View.GONE, "Idle panel must be gone");
 
-        layout(panel, params, usableHeight);
-        checkBounds(panel, params, usableHeight, fontScale, "waiting");
-        checkVisibleAction(themed, panel, "Parar");
-        check(find(panel, v -> text(v).contains("aguardando uma oferta")) != null, "Missing waiting state");
+        DestinationContext.Safety zero = new DestinationContext.Safety(0, 0, 0, "outubro", SOURCE_DATE);
+        DestinationPresentation normal = DestinationPresentation.from(zero, null, ADDRESS, false, true);
+        DestinationPresentation pending = DestinationPresentation.from(null, null, ADDRESS, false, true);
+        AddressGeocoder.Match failed = new AddressGeocoder.Match(null, AddressGeocoder.UNAVAILABLE);
+        DestinationPresentation missing = DestinationPresentation.from(null, failed, ADDRESS, false, true);
+        RoutePavementClient.Result full =
+                RoutePavementClient.Result.forRoute(false, SOURCE_DATE, Collections.emptyList());
+        RoutePavementClient.Result partial =
+                RoutePavementClient.Result.forRoute(true, SOURCE_DATE, Collections.emptyList());
+        RoutePavementClient.Result unavailable = RoutePavementClient.Result.unavailable();
+        RoutePavementClient.Result repair =
+                RoutePavementClient.Result.forRoute(true, SOURCE_DATE, Collections.singletonList(STREET));
 
-        DestinationPresentation destination = DestinationPresentation.from(null, null, LONG_ADDRESS, true, true);
-        panel.renderOffer(1, destination, "Calculando rota…", null);
-        layout(panel, params, usableHeight);
-        View destinationRow = find(panel, v -> text(v).contains("Alerta da Uber"));
-        View route = find(panel, v -> text(v).contains("Calculando rota"));
-        check(destinationRow != null && route != null, "Missing destination before route");
-        Rect destinationBounds = boundsIn(panel, destinationRow);
-        check(destinationBounds.bottom <= boundsIn(panel, route).top, "Destination must appear above the route");
+        panel.renderOffer(pending, null);
+        check(panel.getVisibility() == View.GONE, "Pending offer must be hidden");
+        panel.renderOffer(normal, full);
+        check(panel.getVisibility() == View.GONE, "Confirmed normal offer must be hidden");
+
+        panel.renderOffer(normal, partial);
+        findRow(panel, themed.getString(R.string.norte_panel_partial));
+        panel.renderOffer(normal, unavailable);
+        findRow(panel, themed.getString(R.string.norte_panel_no_route));
+        panel.renderOffer(missing, full);
+        findRow(panel, themed.getString(R.string.norte_panel_no_destination));
+        panel.renderOffer(missing, unavailable);
+        findRow(panel, themed.getString(R.string.norte_panel_no_coverage));
+
+        DestinationContext.Safety history = new DestinationContext.Safety(2, 1, 0, "outubro", SOURCE_DATE);
+        DestinationPresentation records = DestinationPresentation.from(history, null, ADDRESS, true, true);
+        panel.renderOffer(records, repair);
+        layout(panel, width, height);
+        checkBounds(panel, params, width, height, fontScale);
+        TextView destinationRow = findRow(panel, records.summary);
+        TextView routeRow = findRow(panel, repair.summary);
+        TextView coverageRow = findRow(panel, themed.getString(R.string.norte_panel_partial));
+        checkGlyph(destinationRow, R.drawable.ic_vehicle_crime);
+        checkGlyph(routeRow, R.drawable.ic_pavement);
+        String destinationLabel = themed.getString(R.string.norte_panel_destination);
+        String routeLabel = themed.getString(R.string.norte_panel_route);
+        checkAccessibility(destinationRow, destinationLabel, records.summary);
+        checkAccessibility(routeRow, routeLabel, STREET);
+        for (TextView row : new TextView[] {destinationRow, routeRow, coverageRow}) {
+            int textHeight = row.getHeight() - row.getCompoundPaddingTop() - row.getCompoundPaddingBottom();
+            check(boundsIn(panel, row).bottom <= panel.getHeight() && row.getLayout().getHeight() <= textHeight,
+                    "Clipped row at font " + fontScale + " in " + widthDp + "x" + heightDp
+                            + ": " + row.getText() + ", text=" + row.getLayout().getHeight() + ", available="
+                            + textHeight + ", bottom=" + boundsIn(panel, row).bottom + ", panel=" + panel.getHeight());
+        }
+        check(boundsIn(panel, destinationRow).top < boundsIn(panel, routeRow).top,
+                "Destination must appear before route");
+        check(destinationRow.getCurrentTextColor() == themed.getColor(R.color.norte_home_background)
+                        && routeRow.getCurrentTextColor() == destinationRow.getCurrentTextColor(),
+                "The alert text must be brown");
+        check(coverageRow.getCurrentTextColor() == themed.getColor(R.color.norte_panel_muted),
+                "The coverage note must use the neutral text color");
+        checkBackground(panel, themed.getColor(R.color.norte_home_text));
+        check(find(panel, v -> v instanceof Button) == null, "Panel must have no buttons");
+        check(find(panel, v -> text(v).equals(destinationLabel) || text(v).equals(routeLabel)) == null
+                        && !text(destinationRow).startsWith(destinationLabel + "\n")
+                        && !text(routeRow).startsWith(routeLabel + "\n"),
+                "Panel must have no visible section headings");
+
         panel.suspendOffer();
-        check(find(panel, v -> text(v).contains("Alerta da Uber")) == null, "Old offer visible during reconfirmation");
+        check(panel.getVisibility() == View.GONE, "Old offer must be hidden during reconfirmation");
+        for (DestinationPresentation marker : new DestinationPresentation[] {
+                DestinationPresentation.from(zero, null, ADDRESS, true, true),
+                DestinationPresentation.from(null, failed, ADDRESS, true, true)
+        }) {
+            panel.renderOffer(marker, full);
+            checkGlyph(findRow(panel, marker.summary), R.drawable.ic_destination);
+            check(find(panel, v -> text(v).contains(records.summary)) == null,
+                    "New offer must discard the previous destination result");
+            check(find(panel, v -> text(v).contains(repair.summary)) == null,
+                    "New offer must discard the previous route result");
+        }
 
-        RoutePavementClient.Result pavement = new RoutePavementClient.Result(ROUTE_SUMMARY, LONG_ROUTE, true);
-        panel.renderOffer(1, destination, ROUTE_SUMMARY, pavement);
-        layout(panel, params, usableHeight);
-        checkBounds(panel, params, usableHeight, fontScale, "summary");
-        check(find(panel, v -> text(v).contains(ROUTE_SUMMARY)) != null, "Missing resolved route");
-        checkVisibleAction(themed, panel, "Parar");
-        checkVisibleAction(themed, panel, "Detalhes").performClick();
-
-        layout(panel, params, usableHeight);
-        checkBounds(panel, params, usableHeight, fontScale, "details");
-        Button stop = checkVisibleAction(themed, panel, "Parar");
-        Rect stopPosition = boundsIn(panel, stop);
-        ScrollView body = (ScrollView) find(panel, v -> v instanceof ScrollView);
-        check(body != null && body.canScrollVertically(1), "Long details must scroll");
-        check(find(body, v -> text(v).contains(LONG_ADDRESS)) != null, "Missing long destination");
-        check(find(body, v -> text(v).contains(ROUTE_END)) != null, "Route details were truncated");
-        body.scrollTo(0, body.getChildAt(0).getHeight());
-        check(body.getScrollY() > 0 && !body.canScrollVertically(1), "Cannot reach the end of details");
-        check(stopPosition.equals(boundsIn(panel, stop)), "Stop action moved while the body scrolled");
-        checkVisibleAction(themed, panel, "Recolher").performClick();
-
-        layout(panel, params, usableHeight);
-        check(find(panel, v -> text(v).contains(ROUTE_SUMMARY)) != null, "Collapse did not restore summary");
-        checkVisibleAction(themed, panel, "Detalhes").performClick();
-        layout(panel, params, usableHeight);
-        body.scrollTo(0, body.getChildAt(0).getHeight());
-
-        DestinationPresentation next = DestinationPresentation.from(null, null, "Outro destino", false, true);
-        panel.renderOffer(2, next, "Calculando rota…", null);
-        layout(panel, params, usableHeight);
-        checkVisibleAction(themed, panel, "Detalhes");
-        check(body.getScrollY() == 0, "New offer inherited the previous scroll position");
-        check(find(panel, v -> text(v).contains(ROUTE_END) || text(v).contains(ROUTE_SUMMARY)) == null,
-                "New offer inherited the previous route");
-
-        checkVisibleAction(themed, panel, "Parar").performClick();
-        check(stopCalls[0] == 1, "Stop callback was not called exactly once");
-
-        int narrowWidth = dp(themed, 216);
-        panel.fitWindow(params, narrowWidth, usableHeight);
-        layout(panel, params, usableHeight);
-        check(params.width == narrowWidth, "Panel width exceeds the available space");
-        checkVisibleAction(themed, panel, "Parar");
-        checkVisibleAction(themed, panel, "Detalhes");
+        String error = themed.getString(R.string.norte_panel_read_error);
+        panel.showWaiting(error);
+        findRow(panel, error);
+        layout(panel, width, height);
+        checkBounds(panel, params, width, height, fontScale);
+        panel.showWaiting("Erro");
+        layout(panel, width, height);
+        checkBounds(panel, params, width, height, fontScale);
+        check(panel.getMeasuredWidth() < Math.min(width, dp(themed, 216)),
+                "A short status must shrink to its content");
     }
 
-    private static void layout(View panel, WindowManager.LayoutParams params, int height) {
-        panel.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+    private static TextView findRow(View panel, String summary) {
+        View row = find(panel, v -> v instanceof TextView && text(v).contains(summary));
+        check(row != null, "Missing row for " + summary);
+        return (TextView) row;
+    }
+
+    private static void checkAccessibility(TextView row, String context, String expected) {
+        CharSequence description = row.getContentDescription();
+        check(description != null && description.toString().contains(context)
+                        && description.toString().contains(expected),
+                "TalkBack requires context and complete text for " + context);
+    }
+
+    private static void checkGlyph(TextView row, int resource) {
+        int alertColor = row.getContext().getColor(R.color.norte_panel_icon);
+        Drawable glyph = row.getCompoundDrawablesRelative()[0];
+        check(glyph != null, "Missing alert glyph");
+        Drawable expected = row.getContext().getDrawable(resource).mutate();
+        expected.setTint(alertColor);
+        check(render(glyph, 32, 32).sameAs(render(expected, 32, 32)),
+                "Alert must use the matching glyph and warning color");
+    }
+
+    private static void checkBackground(View panel, int color) {
+        Bitmap background = render(panel.getBackground(), panel.getWidth(), panel.getHeight());
+        check(background.getPixel(background.getWidth() / 2, background.getHeight() / 2) == color,
+                "Panel background must be cream");
+    }
+
+    private static Bitmap render(Drawable drawable, int width, int height) {
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Rect bounds = new Rect(drawable.getBounds());
+        drawable.setBounds(0, 0, width, height);
+        drawable.draw(new Canvas(bitmap));
+        drawable.setBounds(bounds);
+        return bitmap;
+    }
+
+    private static void layout(View panel, int width, int height) {
+        panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
         panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
     }
 
     private static void checkBounds(View panel, WindowManager.LayoutParams params,
-                                    int usableHeight, float fontScale, String state) {
-        int bottom = params.y + panel.getMeasuredHeight();
-        check(bottom <= usableHeight / 2,
-                state + " panel bottom " + bottom + " exceeds midpoint " + usableHeight / 2 + " at font " + fontScale);
-    }
-
-    private static Button checkVisibleAction(Context context, View panel, String label) {
-        Button button = (Button) find(panel, v -> v instanceof Button && label.equals(text(v)));
-        check(button != null && button.isEnabled(), "Missing action " + label);
-        int minimum = dp(context, 48);
-        check(button.getWidth() >= minimum && button.getHeight() >= minimum, "Small touch target " + label);
-        Rect bounds = boundsIn((ViewGroup) panel, button);
-        check(bounds.left >= 0 && bounds.right <= panel.getWidth()
-                        && bounds.top >= 0 && bounds.bottom <= panel.getHeight(),
-                "Action clipped: " + label);
-        return button;
+                                    int width, int height, float fontScale) {
+        int widthLimit = Math.min(width - 2 * params.x,
+                dp(panel.getContext(), fontScale == 1f ? 216 : 300));
+        check(panel.getMeasuredWidth() > 0 && panel.getMeasuredWidth() <= widthLimit,
+                "Panel width exceeds the available space at font " + fontScale);
+        check(panel.getMeasuredHeight() > 0 && panel.getMeasuredHeight() + params.y <= height / 2,
+                "Panel bottom exceeds the midpoint at font " + fontScale);
     }
 
     private static Rect boundsIn(ViewGroup panel, View child) {

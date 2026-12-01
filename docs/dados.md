@@ -7,7 +7,7 @@
 | IBGE | Malha do município de São Paulo, código **3550308**, usada para validar os pontos e a cobertura do percurso. [Malha municipal](https://servicodados.ibge.gov.br/api/v3/malhas/municipios/3550308?formato=application%2Fvnd.geo%2Bjson&qualidade=maxima) |
 | OpenStreetMap | © colaboradores do OpenStreetMap. O Photon consulta endereços e o OSRM calcula o percurso estimado. [Atribuição e licença](https://www.openstreetmap.org/copyright) · [Photon](https://github.com/komoot/photon) · [OSRM](https://project-osrm.org/) |
 
-A contagem da SSP depende dos registros com localização disponível no recorte e descreve fatos históricos. Zero registros significa que a base não encontrou ocorrências elegíveis naquele raio. O SP156 registra solicitações de serviço, que podem se repetir. Consulte **Detalhes** para ver a data da base e eventuais trechos fora da cobertura.
+A contagem da SSP depende dos registros com localização disponível no recorte e descreve fatos históricos. Zero registros significa que a base não encontrou ocorrências elegíveis naquele raio. O SP156 registra solicitações de serviço, que podem se repetir. A tela inicial explica o período e a distância considerados em cada consulta.
 
 O reconhecimento de tela e a contagem de ocorrências rodam no Android. A captura é descartada após a leitura. A busca encaminha o nome do local ou o endereço ao backend e ao Photon. A consulta do percurso encaminha as coordenadas ao backend e ao OSRM.
 

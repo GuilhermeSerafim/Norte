@@ -42,17 +42,6 @@ public final class PublicCardCheck extends Instrumentation {
             finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED,results);
             return;
         }
-        if ("notifications".equals(mode) || "denied".equals(mode)) {
-            try {
-                OfferNotificationCheck.run(getTargetContext(), "denied".equals(mode));
-                results.putString("result", "OK "+mode);
-            } catch (Exception | AssertionError e) {
-                passed=false;
-                results.putString("error",e.toString());
-            }
-            finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED,results);
-            return;
-        }
         try (TextRecognizer ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
             int[] widths = {432, 810};
             for (int width : widths) {

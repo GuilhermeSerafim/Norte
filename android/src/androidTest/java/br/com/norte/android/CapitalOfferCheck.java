@@ -68,12 +68,17 @@ final class CapitalOfferCheck {
             if (match[0]==null || match[0].point==null) throw new AssertionError(match[0]==null ? "Sem retorno" : match[0].reason);
             if (DestinationContext.meters(match[0].point,new DestinationContext.Point(-23.5615,-46.6560))>80)
                 throw new AssertionError("Ponto do destino divergente");
-            report.putString("destino"+suffix,local.safetyAt(match[0].point).summary());
+            DestinationPresentation destination=DestinationPresentation.from(local.safetyAt(match[0].point),match[0],
+                    to.term,false,true);
+            if (destination.unavailable || !destination.hasHistory)
+                throw new AssertionError("Histórico do destino confirmado indisponível");
+            report.putString("destino"+suffix,destination.summary);
             report.putString("rota"+suffix,route[0].summary);
+            report.putBoolean("rota_cobertura_parcial"+suffix,route[0].partialCoverage);
             report.putLong("rota_ms_apos_ocr"+suffix,SystemClock.elapsedRealtime()-start);
-            if (unavailable && !"Percurso indisponível".equals(route[0].summary))
+            if (unavailable && (!route[0].unavailable || route[0].partialCoverage))
                 throw new AssertionError("Percurso exibido com embarque fora da capital");
-            if (!unavailable && "Percurso indisponível".equals(route[0].summary))
+            if (!unavailable && route[0].unavailable)
                 throw new AssertionError(route[0].detail);
         } finally { main.post(client::close); }
     }

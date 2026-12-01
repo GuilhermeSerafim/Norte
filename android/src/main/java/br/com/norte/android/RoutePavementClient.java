@@ -14,15 +14,23 @@ import java.util.*;
 import java.util.concurrent.*;
 
 final class RoutePavementClient {
-    static final String UNAVAILABLE = "Percurso indisponível";
+    static final String UNAVAILABLE = "Dados do trajeto indisponíveis";
     static final class Result {
         final String summary, detail;
-        final boolean hasRepair;
-        Result(String summary,String detail,boolean hasRepair) {
-            this.summary=summary; this.detail=detail; this.hasRepair=hasRepair;
+        final boolean hasRepair, partialCoverage, unavailable;
+        Result(String summary,String detail,boolean hasRepair,boolean partialCoverage) {
+            this(summary,detail,hasRepair,partialCoverage,false);
+        }
+        private Result(String summary,String detail,boolean hasRepair,boolean partialCoverage,boolean unavailable) {
+            this.summary=summary;
+            this.detail=detail;
+            this.hasRepair=hasRepair;
+            this.partialCoverage=partialCoverage;
+            this.unavailable=unavailable;
         }
         private static final DateTimeFormatter DATE_BR=DateTimeFormatter.ofPattern("dd/MM/yyyy",Locale.ROOT);
-        static Result unavailable() { return new Result(UNAVAILABLE,"Não foi possível consultar as ruas deste caminho.",false); }
+        static Result unavailable() { return unavailable("Não foi possível consultar as ruas deste caminho."); }
+        private static Result unavailable(String detail) { return new Result(UNAVAILABLE,detail,false,false,true); }
 
         static Result forRoute(boolean partial, LocalDate date, List<String> streets) {
             boolean hasRepair=!streets.isEmpty();
@@ -30,17 +38,16 @@ final class RoutePavementClient {
             if (hasRepair) {
                 String firstStreet=streets.get(0).replaceFirst("(?iu)^Avenida\\s+", "Av. ");
                 if (firstStreet.matches("(?iu)^(?:Av[.]?|R[.]|Rua|Alameda|Estrada|Rodovia|Travessa|Praça|Ponte|Via|Ladeira|Marginal)\\s+.+")) {
-                    line="Pediram conserto na "+firstStreet;
+                    line="Pedido de tapa-buraco na "+firstStreet;
                 } else if (firstStreet.matches("(?iu)^(?:Viaduto|Túnel|Largo|Acesso|Beco|Retorno|Trevo|Corredor)\\s+.+")) {
-                    line="Pediram conserto no "+firstStreet;
+                    line="Pedido de tapa-buraco no "+firstStreet;
                 } else {
-                    line=firstStreet+" · pedido de conserto";
+                    line=firstStreet+" · pedido de tapa-buraco";
                 }
             } else {
-                line=partial ? "Trechos sem dados" : "Sem pedidos de reparo";
+                line="Nenhum pedido de tapa-buraco";
             }
             boolean stale=date.isBefore(LocalDate.now(ZoneId.of("America/Sao_Paulo")).minusDays(45));
-            if (stale) line+=" · base antiga";
 
             String detail;
             if (hasRepair) {
@@ -51,7 +58,7 @@ final class RoutePavementClient {
             }
             if (partial) detail+="\nFaltam dados em parte do caminho.";
             detail+="\nPrefeitura de SP (SP156) · base atualizada em "+date.format(DATE_BR)+(stale ? " · base antiga" : "");
-            return new Result(line,detail,hasRepair);
+            return new Result(line,detail,hasRepair,partial);
         }
     }
     interface Listener {
@@ -70,12 +77,12 @@ final class RoutePavementClient {
             AddressGeocoder.Match to=AddressGeocoder.lookup(destination,local,call,"destino");
             post(call,()->listener.destination(to));
             if (to.point==null) {
-                post(call,()->listener.received(new Result(UNAVAILABLE,"Destino sem localização confirmada.",false)));
+                post(call,()->listener.received(Result.unavailable("Destino sem localização confirmada.")));
                 return;
             }
             AddressGeocoder.Match from=AddressGeocoder.lookup(pickup,local,call,"embarque");
             if (from.point==null) {
-                post(call,()->listener.received(new Result(UNAVAILABLE,"Embarque sem localização confirmada. "+from.reason,false)));
+                post(call,()->listener.received(Result.unavailable("Embarque sem localização confirmada. "+from.reason)));
                 return;
             }
             Result result=Result.unavailable();

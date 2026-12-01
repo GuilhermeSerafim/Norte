@@ -1,10 +1,20 @@
 <resources>
-    <string name="norte_panel_waiting">Norte · aguardando uma oferta completa</string>
-    <string name="norte_panel_stop">Parar</string>
-    <string name="norte_panel_details">Detalhes</string>
-    <string name="norte_panel_collapse">Recolher</string>
+    <string name="norte_panel_no_image">Sem imagem da tela. Confira o compartilhamento.</string>
+    <string name="norte_panel_capture_unavailable">Não foi possível capturar a tela. Reinicie a leitura.</string>
+    <string name="norte_panel_image_error">Não foi possível ler a imagem da tela.</string>
+    <string name="norte_panel_read_error">Não foi possível ler o texto na tela.</string>
+    <string name="norte_panel_multiple_offers">Mostre uma oferta de cada vez.</string>
+    <string name="norte_panel_unreadable_destination">Não foi possível ler o destino da oferta.</string>
     <string name="norte_panel_destination">Destino</string>
-    <string name="norte_panel_route">Caminho</string>
-    <string name="norte_panel_near_destination">Até 1 km do destino</string>
-    <string name="norte_panel_estimated_route">No caminho estimado</string>
+    <string name="norte_panel_route">Trajeto estimado</string>
+    <string name="norte_panel_partial">Dados parciais do trajeto</string>
+    <string name="norte_panel_no_destination">Destino sem dados</string>
+    <string name="norte_panel_no_route">Trajeto sem dados</string>
+    <string name="norte_panel_no_coverage">Destino e trajeto sem dados</string>
+    <string name="norte_panel_partial_no_destination">Destino sem dados · Trajeto parcial</string>
+    <string name="norte_capture_start_error">Não foi possível iniciar a leitura. Confira as permissões e tente de novo.</string>
+    <string name="norte_capture_channel">Leitura de ofertas</string>
+    <string name="norte_capture_notice_title">Leitura de ofertas ativa</string>
+    <string name="norte_capture_notice_text">O Norte lê as ofertas na tela compartilhada.</string>
+    <string name="norte_capture_stop">Parar leitura</string>
 </resources>
