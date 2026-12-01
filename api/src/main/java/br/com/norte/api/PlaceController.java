@@ -48,13 +48,6 @@ public class PlaceController {
         this.boundary = CityBoundary.load(json);
     }
 
-    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
-    void checkGeocoderConnection() {
-        if (System.getenv("RENDER_INSTANCE_ID") != null) {
-            Thread.startVirtualThread(() -> GeocoderConnectionProbe.run(endpoint));
-        }
-    }
-
     @GetMapping("/places")
     public synchronized List<Place> search(@RequestParam String q,
                                            @RequestParam(defaultValue = "false") boolean fresh,
