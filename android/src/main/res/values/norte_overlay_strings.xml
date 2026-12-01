@@ -1,0 +1,10 @@
+<resources>
+    <string name="norte_panel_waiting">Norte · aguardando uma oferta completa</string>
+    <string name="norte_panel_stop">Parar</string>
+    <string name="norte_panel_details">Detalhes</string>
+    <string name="norte_panel_collapse">Recolher</string>
+    <string name="norte_panel_destination">Destino</string>
+    <string name="norte_panel_route">Caminho</string>
+    <string name="norte_panel_near_destination">Até 1 km do destino</string>
+    <string name="norte_panel_estimated_route">No caminho estimado</string>
+</resources>

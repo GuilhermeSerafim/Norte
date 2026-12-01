@@ -1,153 +1,205 @@
 package br.com.norte.android;
 
-import android.app.Activity;
-import android.app.NotificationManager;
 import android.Manifest;
-import android.content.pm.PackageManager;
+import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.graphics.Color;
+import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.method.LinkMovementMethod;
 import android.view.View;
 import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
-public final class TestActivity extends Activity {
+public final class TestActivity extends AppCompatActivity {
     private static final int CAPTURE = 11;
     private static final int OFFER_NOTIFICATIONS = 12;
-    private LinearLayout page;
-    private Button allow, start, alertSettings;
-    private TextView feedback;
+    private Button primary;
+    private Button alertSettings;
+    private TextView status;
+    private TextView instructions;
+    private View progress;
     private long prepareUntil;
+    private boolean requestingNotifications;
+    private boolean awaitingPicker;
+    private int feedback;
     private final Runnable prepared = this::startWhenReady;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            prepareUntil = state.getLong("prepareUntil");
+            requestingNotifications = state.getBoolean("requestingNotifications");
+            awaitingPicker = state.getBoolean("awaitingPicker");
+            feedback = state.getInt("feedback");
+        }
+
         DestinationContext.warm(getApplicationContext().getAssets()::open);
         PilotOcr.warm();
-        ScrollView scroll = new ScrollView(this);
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        scroll.setBackgroundColor(Color.rgb(247, 250, 248));
-        scroll.addView(page);
-        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
-            int padding = Math.round(20 * getResources().getDisplayMetrics().density);
-            page.setPadding(padding, padding + insets.getSystemWindowInsetTop(),
-                    padding, padding + insets.getSystemWindowInsetBottom());
-            return insets;
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
+        setContentView(R.layout.activity_norte_home);
+        TextView sources = findViewById(R.id.home_sources);
+        sources.setMovementMethod(LinkMovementMethod.getInstance());
+        View scroll = findViewById(R.id.home_scroll);
+        ViewCompat.setOnApplyWindowInsetsListener(scroll, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return windowInsets;
         });
-        setContentView(scroll);
-        label("Norte", 25);
-        label("Compartilhe o app da oferta. A leitura da tela acontece no celular. Para localizar os endereços de cada oferta na capital, o Norte envia o nome do local ou a rua e o número ao servidor e à busca Photon (OpenStreetMap). O servidor envia as coordenadas ao roteador. A sessão dura cinco minutos.", 16);
-        allow = button("Permitir exibição sobre outros apps", v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (android.content.ActivityNotFoundException e) {
-                feedback.setText("Abra os ajustes do Android e permita que Norte apareça sobre outros apps.");
-            }
-        });
-        start = button("Iniciar leitura", v -> {
-            if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
-                    && !getPreferences(MODE_PRIVATE).getBoolean("askedForOfferAlerts",false)) {
-                getPreferences(MODE_PRIVATE).edit().putBoolean("askedForOfferAlerts",true).apply();
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},OFFER_NOTIFICATIONS);
-            } else beginCapture();
-        });
-        NotificationManager notices=getSystemService(NotificationManager.class);
+        ViewCompat.requestApplyInsets(scroll);
+
+        status = findViewById(R.id.home_status);
+        instructions = findViewById(R.id.home_instructions);
+        progress = findViewById(R.id.home_progress);
+        primary = findViewById(R.id.home_primary);
+        primary.setOnClickListener(view -> onPrimaryAction());
+        NotificationManager notices = getSystemService(NotificationManager.class);
         OfferNotification.createChannel(notices);
-        alertSettings = button("Ativar avisos de oferta nos ajustes", v -> {
-            String action=notices.areNotificationsEnabled() ? Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+        alertSettings = findViewById(R.id.home_alert_settings);
+        alertSettings.setOnClickListener(view -> {
+            String action = notices.areNotificationsEnabled() ? Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                     : Settings.ACTION_APP_NOTIFICATION_SETTINGS;
-            startActivity(new Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
-                    .putExtra(Settings.EXTRA_CHANNEL_ID,OfferNotification.CHANNEL));
+            startActivity(new Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, OfferNotification.CHANNEL));
         });
-        feedback = label("", 15);
     }
 
     @Override public void onResume() {
         super.onResume();
-        boolean allowed = Settings.canDrawOverlays(this);
-        allow.setEnabled(!allowed);
-        allow.setText(allowed ? "Sobreposição permitida" : "Permitir exibição sobre outros apps");
-        start.setEnabled(allowed);
+        if (!Settings.canDrawOverlays(this)) {
+            prepareUntil = 0;
+            if (feedback != R.string.home_overlay_open_manually) feedback = 0;
+        } else if (feedback == R.string.home_overlay_open_manually) {
+            feedback = 0;
+        }
+        updateHome();
         updateAlertSettings();
+        if (prepareUntil != 0) startWhenReady();
+    }
+
+    private void onPrimaryAction() {
+        feedback = 0;
+        if (!Settings.canDrawOverlays(this)) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException e) {
+                feedback = R.string.home_overlay_open_manually;
+            }
+            updateHome();
+        } else if (shouldRequestOfferAlerts()) {
+            requestingNotifications = true;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("askedForOfferAlerts", true).apply();
+            updateHome();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, OFFER_NOTIFICATIONS);
+        } else {
+            beginCapture();
+        }
+    }
+
+    private void updateHome() {
+        boolean allowed = Settings.canDrawOverlays(this);
+        boolean preparing = prepareUntil != 0;
+        status.setText(allowed ? R.string.home_overlay_allowed : R.string.home_overlay_required);
+        int instruction = allowed ? R.string.home_ready_instructions : R.string.home_overlay_instructions;
+        if (feedback != 0) instruction = feedback;
+        if (preparing || awaitingPicker) instruction = R.string.home_preparing;
+        instructions.setText(instruction);
+        progress.setVisibility(preparing ? View.VISIBLE : View.GONE);
+        primary.setText(allowed ? R.string.home_start : R.string.home_allow_overlay);
+        primary.setEnabled(!preparing && !awaitingPicker && !requestingNotifications);
+    }
+
+    private boolean shouldRequestOfferAlerts() {
+        return shouldRequestOfferAlerts(Build.VERSION.SDK_INT,
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS),
+                getPreferences(MODE_PRIVATE).getBoolean("askedForOfferAlerts", false));
+    }
+
+    static boolean shouldRequestOfferAlerts(int sdkVersion, int permission, boolean asked) {
+        return sdkVersion >= Build.VERSION_CODES.TIRAMISU
+                && permission != PackageManager.PERMISSION_GRANTED && !asked;
     }
 
     private void updateAlertSettings() {
-        NotificationManager notices=getSystemService(NotificationManager.class);
-        boolean enabled=notices.areNotificationsEnabled() &&
-                notices.getNotificationChannel(OfferNotification.CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE;
-        boolean firstPrompt=Build.VERSION.SDK_INT>=33 && !getPreferences(MODE_PRIVATE).getBoolean("askedForOfferAlerts",false);
-        alertSettings.setVisibility(enabled || firstPrompt ? View.GONE : View.VISIBLE);
+        NotificationManager notices = getSystemService(NotificationManager.class);
+        boolean enabled = notices.areNotificationsEnabled() &&
+                notices.getNotificationChannel(OfferNotification.CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
+        alertSettings.setVisibility(enabled || shouldRequestOfferAlerts() ? View.GONE : View.VISIBLE);
     }
 
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grantResults) {
-        super.onRequestPermissionsResult(request,permissions,grantResults);
-        if (request==OFFER_NOTIFICATIONS) {
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(request, permissions, grantResults);
+        if (request == OFFER_NOTIFICATIONS) {
+            requestingNotifications = false;
             updateAlertSettings();
             beginCapture();
         }
     }
 
     private void beginCapture() {
-        prepareUntil=android.os.SystemClock.elapsedRealtime()+30_000;
+        if (!Settings.canDrawOverlays(this)) {
+            updateHome();
+            return;
+        }
+        prepareUntil = SystemClock.elapsedRealtime() + 30_000;
+        updateHome();
         startWhenReady();
     }
 
     private void startWhenReady() {
-        boolean preparing=!PilotOcr.initialized || (DestinationContext.cached==null && !DestinationContext.loadFailed);
-        if (preparing && android.os.SystemClock.elapsedRealtime()<prepareUntil) {
-            start.setEnabled(false);
-            feedback.setText("Preparando o leitor e a base local. O Android abrirá o compartilhamento em seguida.");
-            start.postDelayed(prepared,200);
+        primary.removeCallbacks(prepared);
+        boolean preparing = !PilotOcr.initialized || (DestinationContext.cached == null && !DestinationContext.loadFailed);
+        if (preparing && SystemClock.elapsedRealtime() < prepareUntil) {
+            primary.postDelayed(prepared, 200);
             return;
         }
-        start.setEnabled(true);
-        feedback.setText("");
+        prepareUntil = 0;
+        awaitingPicker = true;
+        updateHome();
         startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), CAPTURE);
     }
 
     @Override protected void onPause() {
-        start.removeCallbacks(prepared);
+        primary.removeCallbacks(prepared);
         super.onPause();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putLong("prepareUntil", prepareUntil);
+        state.putBoolean("requestingNotifications", requestingNotifications);
+        state.putBoolean("awaitingPicker", awaitingPicker);
+        state.putInt("feedback", feedback);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != CAPTURE) return;
+        awaitingPicker = false;
         if (result != RESULT_OK || data == null) {
-            feedback.setText("Compartilhamento cancelado. Você pode tentar de novo.");
-            return;
+            feedback = R.string.home_cancelled;
+        } else {
+            Intent service = new Intent(this, CaptureService.class)
+                    .putExtra("result", result).putExtra("grant", data);
+            startForegroundService(service);
+            feedback = R.string.home_capture_allowed;
         }
-        Intent service = new Intent(this, CaptureService.class)
-                .putExtra("result", result).putExtra("grant", data);
-        startForegroundService(service);
-        feedback.setText("Permissão recebida. Abra o app selecionado.");
-    }
-
-    private TextView label(String value, int size) {
-        TextView text = new TextView(this);
-        int gap = (int) (8 * getResources().getDisplayMetrics().density);
-        text.setPadding(0, gap, 0, gap);
-        text.setTextSize(size);
-        text.setTextColor(Color.rgb(28, 48, 43));
-        text.setText(value);
-        page.addView(text);
-        return text;
-    }
-
-    private Button button(String title, View.OnClickListener listener) {
-        Button button = new Button(this);
-        button.setAllCaps(false);
-        button.setText(title);
-        button.setOnClickListener(listener);
-        page.addView(button);
-        return button;
+        updateHome();
     }
 }
